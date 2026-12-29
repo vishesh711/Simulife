@@ -26,6 +26,12 @@ export const Chronicle = ({ state, events, milestones, onClose }: Props) => {
         </button>
       </header>
 
+      <p className="quiet">
+        {state.dialogue.model
+          ? `Conversations are written by ${state.dialogue.model}.`
+          : 'Conversations are put together from simple lines. Add an AI model’s API key to have them written for real.'}
+      </p>
+
       {failures.length > 0 && (
         <p className="failure">
           Parts of the simulation failed: {failures.map(([system, count]) => `${system} (${count}×)`).join(', ')}. The

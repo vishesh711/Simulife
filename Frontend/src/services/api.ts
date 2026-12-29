@@ -34,6 +34,8 @@ export interface SimulationState {
   };
   /** Failures so far, by engine system */
   systemErrors: Record<string, number>;
+  /** The language model that writes the talks, or null if they are composed; and why it failed today, if it did */
+  dialogue: { model: string | null; problem: string | null };
 }
 
 /** Levels such as health, energy, skills and personality run from 0 to 100. */

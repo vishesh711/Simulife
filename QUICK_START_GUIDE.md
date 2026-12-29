@@ -49,29 +49,14 @@ quit
 
 ## Optional: Adding Real LLM Power
 
-If you want even more sophisticated AI responses, you can add API keys:
+With an API key, a language model writes what people say, and they remember it. Set one of these before you start:
 
-### Option 1: OpenAI Integration
 ```bash
-export OPENAI_API_KEY="your-key-here"
+export NVIDIA_API_KEY="your-key-here"
 ```
 
-### Option 2: Groq Integration (Faster)
-```bash
-export GROQ_API_KEY="your-key-here"  
-```
-
-### Switching LLM Providers
-The system automatically detects available API keys and uses them. You can also manually configure:
-
-```python
-# In your code or agent configs
-agent.llm_brain = LLMAgentBrain(agent, OpenAIProvider())
-# or
-agent.llm_brain = LLMAgentBrain(agent, GroqProvider())
-# or (default - no keys needed)
-agent.llm_brain = LLMAgentBrain(agent, MockLLMProvider())
-```
+`GROQ_API_KEY` and `OPENAI_API_KEY` work too. If several are set, the first in this order is used: NVIDIA, Groq, OpenAI.
+To choose a model yourself, copy `config.py.example` to `config.py`.
 
 ## Sample Simulation Results
 

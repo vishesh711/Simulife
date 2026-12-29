@@ -6,8 +6,8 @@ good at and what they want. In between they meet and talk, and in the evening
 everyone gathers around the fire to eat. Work and meals change the agents' real
 resources, health and energy; talks become memories and shape relationships.
 
-Conversations are written by the agents' language model when one is configured
-(see config.py.example). Otherwise they are composed here from the agents' actual
+Conversations are written by a language model when one is configured (see
+dialogue_writer.py). Otherwise they are composed here from the agents' actual
 goals, moods, relationships, work and recent events.
 """
 
@@ -15,7 +15,8 @@ import random
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..agents.llm_integration import MockLLMProvider
+from ..agents.llm_integration import MockLLMProvider, ModelError
+from .dialogue_writer import WrittenTalk, write_day
 
 FAMILY = {"family", "sister", "brother", "mother", "father", "son", "daughter", "parent", "child", "sibling"}
 HOSTILE = {"rival", "enemy", "suspicious", "potential threat"}
@@ -151,12 +152,15 @@ class Conversation:
     topic: str
     tone: str
     lines: List[Dict[str, str]]
+    by_model: bool = False
 
 
 class DailyLife:
     def __init__(self):
         self.activities: List[Activity] = []
         self.conversations: List[Conversation] = []
+        self.model: Optional[str] = None  # the language model asked for the last day, if any
+        self.model_problem: Optional[str] = None  # why it did not write that day
 
     def live_day(self, world: Any, agents: List[Any]) -> List[Dict[str, Any]]:
         """Play out one day. Returns the conversations in the engine's interaction format."""
@@ -171,6 +175,7 @@ class DailyLife:
         self._work(world, people, SECOND_WORK, worked)
         self._meet(world, people, AFTERNOON_TALK, worked)
         self._gather_at_fire(world, people, worked)
+        self._take_away(world, people, self._let_model_write(world, people))
         self._share_and_recover(people)
 
         return [
@@ -302,8 +307,6 @@ class DailyLife:
         tone = "warm" if group or relation in CLOSE else "hostile" if relation in HOSTILE else "neutral"
         writer = Dialogue(world, people, worked, tone)
         topic, lines = writer.campfire() if group else writer.pair()
-        lines = self._ask_language_model(world, people, topic, tone, worked) or lines
-
         talk = Conversation(
             f"day{world.current_day}-talk{len(self.conversations) + 1}",
             [agent.name for agent in people],
@@ -316,24 +319,81 @@ class DailyLife:
         self.conversations.append(talk)
         for agent in people:
             agent.location = "village_center" if group else location
-            others = [person.name for person in people if person is not agent]
-            if group:
-                description = f"{agent.name} eats and talks by the fire"
-            else:
-                description = f"{agent.name} talks with {others[0]} about {topic}"
-            self.activities.append(Activity(agent.name, "talk", location, *hours, description, talk.id))
-            if others:
+            self.activities.append(Activity(agent.name, "talk", location, *hours, "", talk.id))
+
+    def _let_model_write(self, world: Any, people: List[Any]) -> Dict[str, WrittenTalk]:
+        """The talks as a language model wrote them. Without a model, or if it fails, the composed lines stay."""
+        self.model, self.model_problem = None, None
+        providers = [agent.brain.provider for agent in people]
+        provider = next((p for p in providers if not isinstance(p, MockLLMProvider)), None)
+        talks = [talk for talk in self.conversations if len(talk.participants) > 1]
+        if provider is None or not talks:
+            return {}
+        self.model = getattr(provider, "model", type(provider).__name__)
+        try:
+            written = write_day(provider, world, people, self.activities, talks)
+        except ModelError as problem:
+            self.model_problem = str(problem)
+            print(f"⚠️ {self.model} did not write today's conversations. {problem}")
+            return {}
+        for talk in talks:
+            if talk.id in written:
+                talk.topic, talk.lines, talk.by_model = written[talk.id].topic, written[talk.id].lines, True
+        return written
+
+    def _take_away(self, world: Any, people: List[Any], written: Dict[str, WrittenTalk]) -> None:
+        """What was said becomes memories and changes how people stand with each other."""
+        by_name = {agent.name: agent for agent in people}
+        plans = {(activity.agent, activity.conversation): activity for activity in self.activities}
+        for talk in self.conversations:
+            group = talk.location == "campfire"
+            told = written.get(talk.id)
+            for name in talk.participants:
+                others = [other for other in talk.participants if other != name]
+                plans[name, talk.id].description = (
+                    f"{name} eats and talks by the fire"
+                    if group
+                    else f"{name} talks with {others[0]} about {talk.topic}"
+                )
+                if not others:
+                    continue
                 company = "everyone by the fire" if group else others[0]
-                manner = {"warm": "good", "hostile": "tense", "neutral": "polite"}[tone]
-                agent.memory.store_memory(
-                    f"I had a {manner} conversation with {company} about {topic}",
-                    importance=0.5 if tone == "warm" else 0.4,
-                    emotion=agent.emotion,
+                manner = {"warm": "good", "hostile": "tense", "neutral": "polite"}[talk.tone]
+                memory = f"I had a {manner} conversation with {company} about {talk.topic}"
+                if told and name in told.remember:
+                    memory = f"I talked with {company} about {talk.topic}. {told.remember[name]}"
+                by_name[name].memory.store_memory(
+                    memory,
+                    importance=0.5 if talk.tone == "warm" else 0.4,
+                    emotion=by_name[name].emotion,
+                    day=world.current_day,
                     memory_type="relationship",
                 )
-        if not group:
-            self._shape_relationship(people[0], people[1], tone)
-            self._shape_relationship(people[1], people[0], tone)
+            if not group:
+                a, b = (by_name[name] for name in talk.participants)
+                for agent, other in ((a, b), (b, a)):
+                    if told:
+                        self._change_bond(agent, other, told.bond)
+                    else:
+                        self._shape_relationship(agent, other, talk.tone)
+
+    @staticmethod
+    def _change_bond(agent: Any, other: Any, bond: str) -> None:
+        """One talk only sometimes changes a relationship, and never who is family or a partner."""
+        current = relationship(agent, other)
+        step = {
+            ("closer", "stranger"): "acquaintance",
+            ("closer", "acquaintance"): "friend",
+            ("closer", "friend"): "close friend",
+            ("colder", "close friend"): "friend",
+            ("colder", "friend"): "acquaintance",
+            ("colder", "acquaintance"): "rival",
+            ("colder", "stranger"): "rival",
+        }.get((bond, current))
+        if bond == "closer" and current in HOSTILE:
+            step = "acquaintance"
+        if step and random.random() < (0.4 if bond == "closer" else 0.25):
+            agent.relationships[other.name] = step
 
     @staticmethod
     def _shape_relationship(agent: Any, other: Any, tone: str) -> None:
@@ -346,36 +406,6 @@ class DailyLife:
             agent.relationships[other.name] = "friend"
         elif tone == "hostile" and random.random() < 0.08 * kindness:
             agent.relationships[other.name] = "acquaintance"
-
-    @staticmethod
-    def _ask_language_model(
-        world: Any, people: List[Any], topic: str, tone: str, worked: Dict[str, str]
-    ) -> Optional[List[Dict[str, str]]]:
-        """Let the first speaker's language model write the talk. None if there is none, or it answers badly."""
-        provider = people[0].brain.provider
-        if len(people) < 2 or isinstance(provider, MockLLMProvider):
-            return None
-        cast = "\n".join(
-            f"- {agent.name}, {agent.age}, {', '.join(agent.traits)}. Feels {agent.emotion}. "
-            f"Wants to {agent.current_goal}. Today {agent.name} {WORK[worked[agent.name]].did}. "
-            f"Relationships: {', '.join(f'{name} ({relationship_word(r)})' for name, r in agent.relationships.items())}"
-            for agent in people
-        )
-        news = "; ".join(event.description for event in world.events[-3:]) or "nothing unusual"
-        prompt = (
-            f"Villagers in a small pre-industrial village are talking. It is {world.season} and {world.weather}.\n"
-            f"{cast}\nRecent events: {news}\nTopic: {topic}. Mood: {tone}.\n\n"
-            f"Write what they say: {4 if len(people) == 2 else len(people) + 2} spoken lines, each under 20 words,"
-            " in character, reacting to each other. One per line, exactly in the form\nName: words"
-        )
-        names = {agent.name.lower(): agent.name for agent in people}
-        lines = []
-        for row in provider.generate_response(prompt, max_tokens=400, temperature=0.9).splitlines():
-            name, colon, text = row.strip(" *-").partition(":")
-            text = text.strip(' *"')
-            if colon and text and name.strip(" *").lower() in names:
-                lines.append({"speaker": names[name.strip(" *").lower()], "text": text[:200]})
-        return lines[:10] if len(lines) >= 2 else None
 
 
 class Dialogue:

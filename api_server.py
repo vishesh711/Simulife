@@ -44,9 +44,10 @@ class SimulationRunner:
 
     The engine works out a whole day at once; the clock then plays that day back
     over `day_seconds`, and everyone watching sees the same moment of it. Days
-    are computed in a worker thread so the server stays responsive. Requests
-    read `snapshot`, which is replaced after each computed day, so they never
-    see a half-processed one.
+    are computed in a worker thread so the server stays responsive. While one
+    day plays, the next is already computed, since a language model may need a
+    while to write it. Requests read `snapshot`, which is only replaced when a
+    new day begins.
     """
 
     def __init__(self, engine_factory: Callable[[], SimulationEngine] = create_engine):
@@ -59,6 +60,7 @@ class SimulationRunner:
         self.day_progress = 0.0  # 0 at dawn, 1 at the next dawn
         self.clients: List[WebSocket] = []
         self._day_lock = asyncio.Lock()
+        self._next_day: Optional[asyncio.Task] = None
 
     async def load(self) -> None:
         try:
@@ -74,10 +76,23 @@ class SimulationRunner:
             raise HTTPException(status_code=503, detail=self.problem)
         return self.snapshot
 
+    def prepare_next_day(self) -> asyncio.Task:
+        if self._next_day is None:
+            self._next_day = asyncio.create_task(asyncio.to_thread(self._compute_day))
+        return self._next_day
+
+    def _compute_day(self) -> Dict[str, Any]:
+        self.engine.run_day(False)
+        return build_snapshot(self.engine)
+
     async def advance_day(self) -> None:
         async with self._day_lock:
-            await asyncio.to_thread(self.engine.run_day, False)
-            self.snapshot = build_snapshot(self.engine)
+            try:
+                # Shielded, so that a visitor who leaves does not cancel the day for everyone.
+                self.snapshot = await asyncio.shield(self.prepare_next_day())
+            finally:
+                if self._next_day.done():
+                    self._next_day = None
             self.day_progress = 0.0
         if self.snapshot["simulation"]["population"] == 0:
             self.is_running = False
@@ -91,6 +106,7 @@ class SimulationRunner:
             self.day_progress = min(1.0, self.day_progress + TICK_SECONDS / self.day_seconds)
             nothing_lived_yet = self.snapshot["simulation"]["day"] == 0
             if self.day_progress < 1.0 and not nothing_lived_yet:
+                self.prepare_next_day()
                 continue
             try:
                 await self.advance_day()
@@ -145,6 +161,7 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
             "culturalArtifacts": len(engine.cultural_artifact_system.artifacts),
         },
         "systemErrors": dict(engine.system_errors),
+        "dialogue": {"model": engine.daily_life.model, "problem": engine.daily_life.model_problem},
     }
 
 

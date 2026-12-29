@@ -118,6 +118,9 @@ export const VillageView = () => {
           {live.state.season}, {live.state.weather}
         </p>
         {error && <p className="failure">Connection lost. Trying again…</p>}
+        {live.state.dialogue.problem && (
+          <p className="failure">{live.state.dialogue.problem} People use simple lines today.</p>
+        )}
       </div>
 
       {heard && (
@@ -167,7 +170,8 @@ export const VillageView = () => {
           <p>Nobody is left. The village has gone quiet.</p>
         ) : (
           <>
-            {notBegun && !running && <p>Press play to begin their first day.</p>}
+            {notBegun && !running && !isPending && <p>Press play to begin their first day.</p>}
+            {(isPending || (notBegun && running)) && <p className="preparing">The next day is being written…</p>}
             <div className="panel control-bar">
               <button
                 className="play"

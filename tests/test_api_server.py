@@ -96,6 +96,26 @@ def test_clock_plays_the_day_before_the_next_one(serve):
     assert state["day"] == 2 and state["dayProgress"] < 0.01
 
 
+def test_next_day_is_computed_while_today_plays(serve):
+    client, runner = serve(api_server.create_engine)
+    client.post("/api/control/step")
+    client.post("/api/control/start")
+    wait_for(lambda: runner._next_day and runner._next_day.done())
+    today = client.get("/api/day").json()
+    assert (today["day"], runner.engine.world.current_day) == (1, 2)
+    client.post("/api/control/step")
+    assert client.get("/api/day").json()["day"] == 2
+
+
+def test_failed_day_pauses_and_can_be_tried_again(serve):
+    client, runner = serve(api_server.create_engine)
+    run_day, runner.engine.run_day = runner.engine.run_day, lambda verbose: 1 / 0
+    client.post("/api/control/start")
+    wait_for(lambda: not runner.is_running)
+    runner.engine.run_day = run_day
+    assert client.post("/api/control/step").json()["day"] == 1
+
+
 def test_day_shows_what_the_engine_played_out(serve):
     client, runner = serve(api_server.create_engine)
     assert client.get("/api/day").json() == {"day": 0, "activities": [], "conversations": []}

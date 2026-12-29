@@ -2,8 +2,7 @@
 
 import pytest
 
-from simulife.agents.llm_integration import LLMProvider
-from simulife.engine.daily_life import WORK, Conversation
+from simulife.engine.daily_life import WORK
 
 
 @pytest.fixture
@@ -78,37 +77,6 @@ def test_last_survivor_still_lives_the_day(engine):
     engine.run_day(verbose=False)
     assert {activity.agent for activity in engine.daily_life.activities} == {engine.agents[0].name}
     assert engine.system_errors == {}
-
-
-class ScriptedModel(LLMProvider):
-    def __init__(self, reply):
-        self.reply = reply
-
-    def generate_response(self, prompt, max_tokens=150, temperature=0.7):
-        assert "Villagers" in prompt
-        return self.reply
-
-
-def campfire(engine, reply) -> Conversation:
-    for agent in engine.agents:
-        agent.brain.provider = ScriptedModel(reply)
-    engine.run_day(verbose=False)
-    return engine.daily_life.conversations[-1]
-
-
-def test_language_model_writes_the_talk_when_configured(engine):
-    talk = campfire(
-        engine, 'Here you go:\n**Lara:** "The stars are bright."\n- Nyla: They always were.\nBob: I am not here.'
-    )
-    assert talk.lines == [
-        {"speaker": "Lara", "text": "The stars are bright."},
-        {"speaker": "Nyla", "text": "They always were."},
-    ]
-
-
-def test_unusable_model_answer_falls_back_to_composed_lines(engine):
-    talk = campfire(engine, "shares an interesting observation about recent events")
-    assert len(talk.lines) >= 4
 
 
 def test_every_work_effect_is_positive_overall():
