@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Agent, SimulationState } from '@/services/api';
-import { heightAt } from './layout';
+import { Film } from './film';
+import { FIRE, heightAt } from './layout';
 import { Forest, Meadow, wind } from './nature';
 import { outgrown, Villager, Wardrobe } from './people';
 import { LiveDay, Moment } from './schedule';
@@ -25,10 +26,15 @@ const PANEL_WIDTH = 360;
 const WIDE_SCREEN = 760;
 const SLOW_FRAME = 1 / 32;
 const FAST_FRAME = 1 / 52;
+/** Below this sharpness, the costly effects go before the picture gets any blurrier. */
+const TOO_BLURRY = 0.8;
+/** Seen by the viewer, but not by the mirror of the river, to save time. */
+const NOT_MIRRORED = 1;
 
 /** The rendered world. React decides what it shows; it draws and reports clicks. */
 export class World {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly film: Film;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 5000);
   private readonly controls: OrbitControls;
@@ -46,6 +52,7 @@ export class World {
   private forest!: Forest;
   private village!: Village;
   private wardrobe!: Wardrobe;
+  private readonly fire = new THREE.Vector3(FIRE.x, heightAt(FIRE.x, FIRE.z) + 0.7, FIRE.z);
   private live: Live | null = null;
   private selected: string | null = null;
   private surroundings = '';
@@ -62,18 +69,20 @@ export class World {
   private pressed = { x: 0, y: 0 };
 
   constructor(private readonly container: HTMLElement, private readonly onSelect: (name: string | null) => void) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.4;
     this.renderer.setPixelRatio(this.sharpness);
+    this.film = new Film(this.renderer);
     container.append(this.renderer.domElement, this.labelLayer);
     this.labelLayer.className = 'world-labels';
     this.environment = new THREE.PMREMGenerator(this.renderer);
 
     this.camera.position.copy(OVERVIEW.eye);
+    this.camera.layers.enable(NOT_MIRRORED);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.6, maxDistance: 75, maxPolarAngle: 1.53, screenSpacePanning: false });
     this.controls.target.copy(OVERVIEW.target);
@@ -111,6 +120,7 @@ export class World {
     this.meadow = new Meadow(blades, flowers);
     this.forest = new Forest(this.renderer);
     this.village = new Village();
+    for (const small of [this.meadow, this.weather]) small.traverse((object) => object.layers.set(NOT_MIRRORED));
     this.scene.add(this.terrain, this.meadow, this.forest, this.village);
   }
 
@@ -150,6 +160,8 @@ export class World {
     this.resize.disconnect();
     this.controls.dispose();
     this.environment.dispose();
+    this.film.dispose();
+    this.terrain?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
@@ -188,12 +200,12 @@ export class World {
     this.moveCamera(delta);
     this.sky.update(hour, live.state.weather, time, delta, this.controls.target);
     this.weather.update(live.state.weather, this.sky.wind, time, this.camera.position, this.sky.horizon);
-    this.terrain.update(time, this.sky.reflection, this.sky.sun.color, this.sky.sunDirection);
+    this.terrain.update(time, this.sky, this.camera);
     this.village.update(time, this.sky.darkness, this.sky.wind);
     if (Math.abs(hour - this.reflectedHour) > 0.35) this.reflect(hour);
     // Shadows move slowly enough to redraw them every other frame.
     this.renderer.shadowMap.needsUpdate = this.frames++ % 2 === 0;
-    this.renderer.render(this.scene, this.camera);
+    this.film.shoot(this.scene, this.camera, { ...this.sky.air, fire: this.fire, fireGlow: 0.03 * this.sky.darkness }, time);
     this.writeLabels(speakers, moments);
     this.tune(delta);
   }
@@ -224,7 +236,7 @@ export class World {
     if (surroundings === this.surroundings) return;
     this.surroundings = surroundings;
     const look = seasonLook(season, weather);
-    this.terrain.setSeason(look, weatherLook(weather).rain ?? 0);
+    this.terrain.setSeason(look, weatherLook(weather).rain ?? 0, weather === 'icy');
     this.meadow.setSeason(look);
     this.forest.setSeason(look);
     this.village.setSnow(look.snow);
@@ -331,6 +343,7 @@ export class World {
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.setViewOffset(clientWidth, clientHeight, this.aside, 0, clientWidth, clientHeight);
     this.renderer.setSize(clientWidth, clientHeight);
+    this.film.fit();
   }
 
   /** Trades sharpness for smooth motion on slower computers. */
@@ -340,10 +353,15 @@ export class World {
     if (this.sinceTuned < 2) return;
     const best = Math.min(window.devicePixelRatio, 2);
     const wanted = this.frameTime > SLOW_FRAME ? this.sharpness * 0.8 : this.frameTime < FAST_FRAME ? this.sharpness * 1.1 : this.sharpness;
-    const next = Math.min(best, Math.max(0.6, wanted));
     this.sinceTuned = 0;
+    if (wanted < TOO_BLURRY && this.film.rich) {
+      this.film.rich = this.terrain.mirrors = false;
+      return;
+    }
+    const next = Math.min(best, Math.max(0.6, wanted));
     if (Math.abs(next - this.sharpness) < 0.05) return;
     this.sharpness = next;
     this.renderer.setPixelRatio(next);
+    this.film.fit();
   }
 }

@@ -155,7 +155,7 @@ export class Village extends THREE.Group {
   }
 
   setSnow(snow: number) {
-    this.thatch.color.set('#e6d6b4').lerp(new THREE.Color('#ffffff'), snow * 0.5);
+    this.thatch.color.set('#e6d6b4').lerp(new THREE.Color('#aab2bf'), snow * 0.8);
     this.thatch.map = snow > 0.9 ? null : (this.thatch.bumpMap as THREE.Texture);
     this.thatch.needsUpdate = true;
   }
@@ -555,7 +555,7 @@ const SPARKS = 46;
 
 /** Flames, smoke and the light they throw. */
 class Fire extends THREE.Group {
-  private readonly light = new THREE.PointLight('#ff8a3a', 0, 26, 1.7);
+  private readonly light = new THREE.PointLight('#ff9d55', 0, 26, 1.7);
   private readonly uniforms = { uTime: { value: 0 }, uWind: { value: 0 }, uDark: { value: 0 } };
 
   constructor() {
@@ -579,7 +579,7 @@ class Fire extends THREE.Group {
           vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
           p.x += (fbm(vec2(p.x * 2.0, p.y * 2.5 - uTime * 2.2)) - 0.48) * p.y * 1.5;
           float shape = 1.0 - smoothstep(0.0, 0.62 * (1.0 - p.y) + 0.02, abs(p.x));
-          float heat = shape * (0.45 + 0.9 * fbm(vec2(p.x * 3.0, p.y * 3.0 - uTime * 3.0))) * smoothstep(0.0, 0.08, p.y);
+          float heat = shape * (0.45 + 0.9 * fbm(vec2(p.x * 3.0, p.y * 3.0 - uTime * 3.0))) * smoothstep(0.0, 0.08, p.y) * smoothstep(0.98, 0.55, p.y);
           vec3 color = mix(vec3(1.0, 0.18, 0.02), vec3(1.0, 0.72, 0.25), smoothstep(0.25, 0.85, heat));
           gl_FragColor = vec4(color * heat * mix(0.95, 1.5, uDark), heat);
           #include <tonemapping_fragment>
@@ -614,7 +614,7 @@ class Fire extends THREE.Group {
             vec3 p = position + vec3(aSeed.y, 0.0, aSeed.z) * (0.25 + age * 1.6);
             p.y += age * 6.5;
             p.xz += vec2(1.0, 0.45) * uWind * age * age * 5.0 + 0.3 * vec2(sin(age * 6.0 + aSeed.x * 20.0), cos(age * 5.0 + aSeed.x * 30.0)) * age;
-            vAlpha = smoothstep(0.0, 0.12, age) * (1.0 - age) * 0.13 * aSeed.w;
+            vAlpha = smoothstep(0.0, 0.12, age) * (1.0 - age) * 0.06 * aSeed.w;
             vec4 view = modelViewMatrix * vec4(p, 1.0);
             gl_PointSize = (0.5 + age * 2.6) * 620.0 / -view.z;
             gl_Position = projectionMatrix * view;

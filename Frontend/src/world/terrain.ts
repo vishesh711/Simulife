@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { bareGround, FIELD, heightAt, inField, riverX, WATER_LEVEL } from './layout';
 import type { SeasonLook } from './season';
+import { AGAINST_THE_SUN, sunlight } from './sunlight';
 
 const NEAR = 85;
 const FAR = 900;
@@ -28,7 +30,9 @@ export interface Textures {
 /** Land all the way to the mountains, and the river through it. */
 export class Terrain extends THREE.Group {
   private readonly ground: Record<string, THREE.IUniform>;
-  private readonly river: Record<string, THREE.IUniform>;
+  /** Whether the river shows the trees and mountains, or only the colour of the sky */
+  mirrors = true;
+  private readonly river: River;
 
   constructor(textures: Textures) {
     super();
@@ -39,37 +43,35 @@ export class Terrain extends THREE.Group {
       uGrassTint: { value: new THREE.Color() },
       uSnow: { value: 0 },
       uWet: { value: 0 },
+      uIce: { value: 0 },
+      ...sunlight,
       uField: { value: 0 },
     };
     const material = groundMaterial(this.ground, textures.dirtNormal);
     const near = new THREE.Mesh(landscape(NEAR, 190, 1), material);
     const far = new THREE.Mesh(landscape(FAR, 260, 2.2, NEAR - 6), material);
     near.receiveShadow = true;
-    this.river = {
-      uTime: { value: 0 },
-      uSky: { value: new THREE.Color() },
-      uSunColor: { value: new THREE.Color() },
-      uSunDirection: { value: new THREE.Vector3() },
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    };
-    this.add(near, far, new THREE.Mesh(riverSurface(), waterMaterial(this.river)));
+    this.river = new River();
+    this.add(near, far, this.river);
   }
 
   setField(ploughed: boolean) {
     this.ground.uField.value = ploughed ? 1 : 0;
   }
 
-  setSeason(look: SeasonLook, wet: number) {
+  setSeason(look: SeasonLook, wet: number, icy: boolean) {
     this.ground.uGrassTint.value.copy(look.grass);
     this.ground.uSnow.value = look.snow;
     this.ground.uWet.value = wet;
+    this.ground.uIce.value = icy ? 1 : 0;
   }
 
-  update(time: number, sky: THREE.Color, sunColor: THREE.Color, sunDirection: THREE.Vector3) {
-    this.river.uTime.value = time;
-    this.river.uSky.value.copy(sky);
-    this.river.uSunColor.value.copy(sunColor);
-    this.river.uSunDirection.value.copy(sunDirection);
+  update(time: number, light: { reflection: THREE.Color; sun: THREE.DirectionalLight }, camera: THREE.Camera) {
+    this.river.update(time, light.reflection, light.sun.color, camera, this.mirrors);
+  }
+
+  dispose() {
+    this.river.dispose();
   }
 }
 
@@ -120,12 +122,21 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         /* glsl */ `#include <common>
         varying vec3 vWorld; varying vec3 vUp;
         uniform sampler2D uGrassMap, uDirtMap, uDirtNormal, uMask;
-        uniform vec3 uGrassTint; uniform float uSnow, uWet, uField;
+        uniform vec3 uGrassTint; uniform float uSnow, uWet, uIce, uField;
+        uniform vec3 uSunDirection, uSunLight;
         ${NOISE_GLSL}
         // Two overlapping scales hide the repetition of the texture.
         vec3 tiled(sampler2D map, vec2 p, float size) {
           float blend = smoothstep(0.35, 0.65, valueNoise(p * 0.13));
           return mix(texture2D(map, p / size).rgb, texture2D(map, (p.yx + 3.7) / (size * 1.37)).rgb, blend);
+        }
+        // Footprints, one in most squares, turned the way people walked there.
+        float prints(vec2 p) {
+          vec2 cell = floor(p / 0.42);
+          float luck = hash21(cell), turn = valueNoise(cell * 0.21) * 9.0 + luck * 0.7;
+          vec2 at = fract(p / 0.42) - 0.5 - 0.16 * vec2(sin(luck * 91.0), cos(luck * 57.0));
+          at = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * at;
+          return step(0.3, luck) * smoothstep(1.0, 0.4, length(at / vec2(0.13, 0.31)));
         }`
       )
       .replace(
@@ -137,7 +148,9 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         mask.g *= uField;
         mask.r = max(mask.r, mask.g);
         vec3 grass = tiled(uGrassMap, ground, 3.0) * uGrassTint * (0.7 + 0.8 * fbm(ground * 0.06)) * 1.35;
-        vec3 dirt = tiled(uDirtMap, ground, 2.6) * vec3(0.95, 0.85, 0.72);
+        vec3 dirt = tiled(uDirtMap, ground, 2.6) * vec3(1.0, 0.98, 0.82) * 1.1;
+        // Where many feet pass, the earth is packed and dusty.
+        dirt = mix(dirt, vec3(0.15, 0.112, 0.072) * (0.6 + 0.8 * fbm(ground * 1.7)), 0.5 * smoothstep(0.35, 0.7, fbm(ground * 0.4 + 9.0)));
         float furrow = 0.62 + 0.38 * smoothstep(0.1, 0.8, abs(fract(ground.y / 1.3 - 0.1) - 0.5) * 2.0);
         dirt = mix(dirt, dirt * furrow * 0.75, mask.g);
         // Below the bank the bed is dark mud.
@@ -156,17 +169,36 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         float peak = smoothstep(128.0, 150.0, high + strata * 40.0 - 20.0) * (1.0 - smoothstep(0.42, 0.62, steep + strata * 0.25));
         float cover = uSnow * smoothstep(1.02 - uSnow * 0.75, 1.1 - uSnow * 0.35, 0.45 + fbm(ground * 0.35) * 0.9) * (1.0 - 0.45 * mask.r);
         cover *= smoothstep(-0.7, -0.2, vWorld.y) * (1.0 - smoothstep(0.35, 0.6, steep));
-        land = mix(land, vec3(0.86, 0.89, 0.94), max(peak, cover));
+        float close = 1.0 - smoothstep(14.0, 40.0, length(vViewPosition));
+        float trodden = close * cover * smoothstep(0.15, 0.6, mask.r) * (1.0 - mask.g);
+        float print = trodden > 0.01 ? prints(ground) * trodden : 0.0;
+        land = mix(land, vec3(0.47, 0.51, 0.58) * (0.93 + 0.1 * fbm(ground * 0.8)), max(peak, cover));
+        land *= 1.0 - 0.28 * print;
+        // Water stands in the hollows of bare earth, and freezes there.
+        float pool = max(uWet, uIce) * mask.r * (1.0 - mask.g) * smoothstep(0.5, 0.58, fbm(ground * 0.55 + 3.0)) * smoothstep(-0.55, -0.3, vWorld.y);
+        land = mix(land, mix(land * 0.4, vec3(0.42, 0.52, 0.58), uIce), pool);
         diffuseColor.rgb *= land;`
       )
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `
-        float bump = max(mask.r, 0.25) * (1.0 - smoothstep(20.0, 60.0, length(vViewPosition)));
+        float bump = max(mask.r, 0.45) * (1.0 - pool) * (1.0 - 0.6 * cover) * (1.0 - smoothstep(20.0, 60.0, length(vViewPosition)));
         vec2 tilt = (texture2D(uDirtNormal, ground / 2.6).xy * 2.0 - 1.0) * bump * 0.8;
+        if (trodden > 0.01) tilt += trodden * 0.7 * vec2(prints(ground + vec2(0.03, 0.0)) - prints(ground), prints(ground) - prints(ground + vec2(0.0, 0.03)));
+        // Wind leaves low waves in the snow.
+        float drift = fbm(ground * vec2(0.9, 2.2));
+        tilt += cover * (1.0 - trodden) * close * 1.6 * vec2(drift - fbm((ground + vec2(0.2, 0.0)) * vec2(0.9, 2.2)), fbm((ground + vec2(0.0, 0.2)) * vec2(0.9, 2.2)) - drift);
         normal = normalize(normal + mat3(viewMatrix) * vec3(tilt.x, 0.0, -tilt.y));`
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1.0, 0.55, uWet * mask.r);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(1.0, 0.6, uWet * mask.r), mix(0.04, 0.16, uIce), pool);')
+      .replace(
+        '#include <lights_fragment_end>',
+        /* glsl */ `#include <lights_fragment_end>
+        // Light wanders through snow before it comes out again, a little bluer.
+        reflectedLight.indirectDiffuse += cover * uSunLight * (0.012 + 0.09 * ${AGAINST_THE_SUN}) * vec3(0.62, 0.8, 1.0);
+        float crystal = step(0.9985, hash21(floor(ground * 70.0) + floor(cameraPosition.xz * 6.0)));
+        reflectedLight.directSpecular += crystal * cover * uSunLight * 0.5 * (1.0 - smoothstep(4.0, 12.0, length(vViewPosition)));`
+      );
   };
   return material;
 };
@@ -178,7 +210,8 @@ const riverSurface = () => {
   const indices: number[] = [];
   for (let i = 0; i <= steps; i++) {
     const z = (i / steps - 0.5) * 900;
-    positions.push(riverX(z) - halfWidth, WATER_LEVEL, z, riverX(z) + halfWidth, WATER_LEVEL, z);
+    // Drawn standing up, because mirrors face along z. River lays it flat.
+    positions.push(riverX(z) - halfWidth, -z, 0, riverX(z) + halfWidth, -z, 0);
     if (i < steps) indices.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
   }
   const geometry = new THREE.BufferGeometry();
@@ -187,45 +220,93 @@ const riverSurface = () => {
   return geometry;
 };
 
-const waterMaterial = (uniforms: Record<string, THREE.IUniform>) =>
-  new THREE.ShaderMaterial({
-    uniforms,
-    fog: true,
-    transparent: true,
-    vertexShader: /* glsl */ `
-      varying vec3 vWorld;
-      #include <fog_pars_vertex>
-      void main() {
-        vWorld = position;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }`,
-    fragmentShader: /* glsl */ `
-      varying vec3 vWorld;
-      uniform float uTime; uniform vec3 uSky, uSunColor, uSunDirection;
-      #include <fog_pars_fragment>
-      ${NOISE_GLSL}
-      float waves(vec2 p) {
-        return valueNoise(p * vec2(1.1, 0.7) + vec2(0.0, -uTime * 0.55)) + 0.5 * valueNoise(p * 2.7 + vec2(uTime * 0.2, -uTime * 0.9))
-          + 0.25 * valueNoise(p * 6.1 + vec2(-uTime * 0.3, -uTime * 1.3));
-      }
-      void main() {
-        vec2 p = vWorld.xz;
-        float e = 0.12, here = waves(p);
-        float calm = 1.0 / (1.0 + distance(cameraPosition, vWorld) * 0.03);
-        vec3 normal = normalize(vec3((here - waves(p + vec2(e, 0.0))) * calm, 1.1, (here - waves(p + vec2(0.0, e))) * calm));
-        vec3 view = normalize(cameraPosition - vWorld);
-        float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
-        vec3 deep = vec3(0.045, 0.085, 0.075) * (0.25 + uSky * 1.2);
-        vec3 color = mix(deep, uSky, clamp(fresnel + 0.08, 0.0, 1.0));
-        color += uSunColor * pow(max(dot(reflect(-uSunDirection, normal), view), 0.0), 220.0) * 1.5;
-        gl_FragColor = vec4(color, mix(0.82, 0.97, fresnel));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }`,
-  });
+/** Flowing water that mirrors the land beyond it. */
+class River extends Reflector {
+  private readonly uniforms: Record<string, THREE.IUniform>;
+  /** Places along the river near the village, to tell whether any of it is in view */
+  private readonly places = Array.from({ length: 41 }, (_, i) => (i - 20) * 6).map((z) => new THREE.Sphere(new THREE.Vector3(riverX(z), WATER_LEVEL, z), 7));
+  private frames = 0;
+  private inView = true;
+
+  constructor() {
+    super(riverSurface(), { textureWidth: 768, textureHeight: 512, clipBias: 0.02, multisample: 0, shader: WATER });
+    this.rotation.x = -Math.PI / 2;
+    this.position.y = WATER_LEVEL;
+    const material = this.material as THREE.ShaderMaterial;
+    material.transparent = material.fog = true;
+    this.uniforms = material.uniforms;
+    // The mirror draws the scene a second time, so only when somebody can see it, and every other frame.
+    const mirror = this.onBeforeRender;
+    this.onBeforeRender = (...scene) => {
+      if (this.inView && this.frames % 2 === 0) mirror.apply(this, scene);
+    };
+  }
+
+  update(time: number, sky: THREE.Color, sunColor: THREE.Color, camera: THREE.Camera, mirrors: boolean) {
+    camera.updateMatrixWorld();
+    const seen = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const inView = mirrors && this.places.some((place) => seen.intersectsSphere(place) && place.center.distanceTo(camera.position) < 100);
+    this.frames = inView && !this.inView ? 0 : this.frames + 1;
+    this.inView = inView;
+    this.uniforms.uMirror.value = inView ? 1 : 0;
+    this.uniforms.uTime.value = time;
+    this.uniforms.uSky.value.copy(sky);
+    this.uniforms.uSunColor.value.copy(sunColor);
+    this.uniforms.uSunDirection.value.copy(sunlight.uSunDirection.value);
+  }
+}
+
+const WATER = {
+  name: 'Water',
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+    uMirror: { value: 0 },
+    uTime: { value: 0 },
+    uSky: { value: new THREE.Color() },
+    uSunColor: { value: new THREE.Color() },
+    uSunDirection: { value: new THREE.Vector3() },
+    ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+  },
+  vertexShader: /* glsl */ `
+    varying vec3 vWorld; varying vec4 vMirror; uniform mat4 textureMatrix;
+    #include <fog_pars_vertex>
+    void main() {
+      vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+      vMirror = textureMatrix * vec4(position, 1.0);
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec3 vWorld; varying vec4 vMirror;
+    uniform float uTime, uMirror; uniform vec3 uSky, uSunColor, uSunDirection; uniform sampler2D tDiffuse;
+    #include <fog_pars_fragment>
+    ${NOISE_GLSL}
+    float waves(vec2 p) {
+      return valueNoise(p * vec2(1.1, 0.7) + vec2(0.0, -uTime * 0.55)) + 0.5 * valueNoise(p * 2.7 + vec2(uTime * 0.2, -uTime * 0.9))
+        + 0.25 * valueNoise(p * 6.1 + vec2(-uTime * 0.3, -uTime * 1.3));
+    }
+    void main() {
+      vec2 p = vWorld.xz;
+      float e = 0.12, here = waves(p);
+      float calm = 1.0 / (1.0 + distance(cameraPosition, vWorld) * 0.03);
+      vec3 normal = normalize(vec3((here - waves(p + vec2(e, 0.0))) * calm, 1.1, (here - waves(p + vec2(0.0, e))) * calm));
+      vec3 view = normalize(cameraPosition - vWorld);
+      float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+      vec3 deep = vec3(0.045, 0.085, 0.075) * (0.25 + uSky * 1.2);
+      // Ripples bend the picture, and smear it along the line of sight.
+      vec2 at = vMirror.xy / vMirror.w + normal.xz * vec2(0.10, 0.22);
+      vec3 mirrored = (texture2D(tDiffuse, at).rgb * 2.0 + texture2D(tDiffuse, at + vec2(0.0, 0.012)).rgb + texture2D(tDiffuse, at - vec2(0.0, 0.012)).rgb) * 0.25;
+      vec3 color = mix(deep, mix(uSky, min(mirrored, vec3(2.5)), uMirror), clamp(fresnel + 0.1, 0.0, 1.0));
+      color += uSunColor * pow(max(dot(reflect(-uSunDirection, normal), view), 0.0), 220.0) * 1.5;
+      gl_FragColor = vec4(color, mix(0.82, 0.97, fresnel));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`,
+};
 
 export const cropRows = () => {
   const rows: number[] = [];

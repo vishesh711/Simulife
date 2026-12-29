@@ -4,17 +4,23 @@ import { Tree } from '@dgreenheck/ez-tree';
 import { bareGround, CART, distance, FIELD, heightAt, HUTS, inField, PATHS, PEN, Point, riverX, WORK_SPOTS } from './layout';
 import { fractal, seededRandom, smoothstep } from './noise';
 import type { SeasonLook } from './season';
+import { AGAINST_THE_SUN, sunlight } from './sunlight';
 import { cropRows } from './terrain';
 
 /** Shared by everything that sways. */
 export const wind = { uTime: { value: 0 }, uWind: { value: 0.5 } };
 
-/** Lights both sides of a flat leaf alike, as light shines through it. */
-const translucent = (shader: { fragmentShader: string }) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <normal_fragment_begin>',
-    THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')
-  );
+/** Lights both sides of a flat leaf alike and lets it glow against the sun, as light shines through it. */
+const translucent = (shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => {
+  Object.assign(shader.uniforms, sunlight);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uSunDirection, uSunLight;')
+    .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+    .replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunLight * (0.055 + 0.2 * ${AGAINST_THE_SUN}) * vec3(1.05, 1.0, 0.6);`
+    );
 };
 
 /** Bends a plant more the higher up it is. */
