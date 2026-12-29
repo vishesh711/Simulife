@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Globe, Pause, Play, SkipForward, Undo2 } from 'lucide-react';
-import { toast } from './ui/sonner';
+import { toast } from 'sonner';
 import { Chronicle } from './Chronicle';
 import { PersonPanel } from './PersonPanel';
 import { WorldCanvas } from './WorldCanvas';

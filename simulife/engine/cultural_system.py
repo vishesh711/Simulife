@@ -4,8 +4,7 @@ Manages knowledge transfer, skill development, tradition formation, and cultural
 """
 
 import random
-import json
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 from enum import Enum
 

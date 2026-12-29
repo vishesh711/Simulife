@@ -1,6 +1,6 @@
 """
 SimuLife API Server
-Runs the simulation and serves its real state to the dashboard.
+Runs the simulation and serves its real state to the page.
 
 There is no sample data here on purpose: while no simulation is loaded, every
 data endpoint answers 503 and says why.
@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from simulife.engine import savegame
+from simulife.engine import appearances, savegame
 from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
 from simulife.engine.dialogue_writer import AFTERMATH
@@ -192,7 +192,7 @@ class SimulationRunner:
                 await self.notify()
 
     async def notify(self) -> None:
-        """Tell every connected dashboard that there is new data to fetch."""
+        """Tell every open page that there is new data to fetch."""
         for client in list(self.clients):
             try:
                 await client.send_json({"type": "simulation_update"})
@@ -212,7 +212,7 @@ def saved_progress(save_dir: str, name: str) -> float:
 
 
 def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
-    """Collect everything the dashboard shows, straight from the engine."""
+    """Collect everything the page shows, straight from the engine."""
     living = [agent for agent in engine.agents if agent.is_alive]
     return {
         "simulation": describe_simulation(engine, living),
@@ -325,6 +325,7 @@ def describe_villages(engine: SimulationEngine) -> List[Dict[str, Any]]:
                     if event.day < engine.world.current_day
                 ),
                 "neighbours": [describe_bond(engine, village.id, other) for other in others],
+                **engine.wild_animals.describe_village(village.id, shown_day),
             }
         )
     return villages
@@ -371,6 +372,7 @@ def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
         "day": engine.world.current_day,
         "activities": [activity for activity in life["activities"] if activity["agent"] in names],
         "conversations": life["conversations"],
+        "encounters": engine.wild_animals.to_dict(names),
     }
 
 
@@ -386,6 +388,7 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "village": agent.village,
         "guestOf": agent.guest_of,
         "groups": sorted(set(getattr(agent, "group_memberships", []))),
+        "look": appearances.describe(engine, agent),
         "health": round(agent.health * 100),
         "energy": round(agent.energy * 100),
         "lifeSatisfaction": round(agent.life_satisfaction * 100),

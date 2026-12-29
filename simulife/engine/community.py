@@ -28,7 +28,7 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
     shared = {
         "tries": tries,
         "struggles": {name: engine.struggles.of(name) for name in engine._living()},
-        "minds": engine.struggles.notes(engine),
+        "minds": _together(engine.struggles.notes(engine), engine.wild_animals.notes(engine)),
         "beliefs": {name: [b.answer for b in engine.struggles.believed_by(name)] for name in engine._living()},
         "quarrels": list(engine.conflict_system.active_conflicts.values()),
         "turning_points": engine.character_system.at_turning_point(engine.agents, day),
@@ -52,6 +52,7 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
             gatherings=engine.institutions.gather(
                 village.id, homely, shared["quarrels"], _dead(engine, village.id), day
             ),
+            dangers=engine.wild_animals.describe(village.id),
             customs=[
                 f"{one.title} ({', '.join(one.members)})" for one in engine.institutions.active(village.id) if one.members
             ],
@@ -60,6 +61,12 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
             neighbours=[_what_they_know(engine, village, other) for other in engine.settlements.lived_in if other is not village],
         )
     return circumstances
+
+
+def _together(*notes: Dict[str, str]) -> Dict[str, str]:
+    """What different parts know about the same people, in one line each."""
+    names = {name for part in notes for name in part}
+    return {name: " ".join(part[name] for part in notes if part.get(name)) for name in names}
 
 
 def _one_each(askings: List[Any]) -> List[Any]:
@@ -96,6 +103,7 @@ def evening(engine: Any) -> Dict[str, List[Dict[str, Any]]]:
     """What came of people's wishes, visits and work today."""
     day = engine.world.current_day
     summary = {
+        "animal_events": _tell(engine, engine.wild_animals.evening(engine)),
         "institutional_events": _keep_up(engine, day),
         "undertaking_events": _undertake(engine, day),
         "diplomacy_events": _be_neighbours(engine, day),
@@ -111,7 +119,8 @@ def evening(engine: Any) -> Dict[str, List[Dict[str, Any]]]:
 
 def _tell(engine: Any, news: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for event in news:
-        engine._announce(event["people"], event["type"], event["news"], event["importance"])
+        village = {"village": event["village"]} if "village" in event else {}
+        engine._announce(event["people"], event["type"], event["news"], event["importance"], **village)
     return news
 
 

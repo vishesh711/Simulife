@@ -3,7 +3,6 @@ Base Agent for SimuLife Simulation
 Each agent has personality, memory, emotions, and can make decisions.
 """
 
-import json
 import random
 from typing import Dict, List, Any, Optional
 from .memory_manager import MemoryManager

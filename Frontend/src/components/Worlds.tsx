@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { toast } from './ui/sonner';
+import { toast } from 'sonner';
 import { SavedWorld, SimulationState, useSaves, useWorldActions } from '@/services/api';
 
 interface Props {

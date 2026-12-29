@@ -3,9 +3,7 @@ World State Management for SimuLife
 Tracks global environment, weather, events, and world history.
 """
 
-import json
 import random
-from datetime import datetime
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, asdict
 

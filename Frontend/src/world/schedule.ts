@@ -3,7 +3,8 @@
  * It only depends on the data and the hour, so every viewer sees the same.
  */
 
-import type { Agent, Conversation, Day, SimulationState } from '@/services/api';
+import type { Activity, Agent, Conversation, Day, Encounter, SimulationState } from '@/services/api';
+import { BeastMoment, nightVisit, nightWatch, placed, Scene } from './encounters';
 import {
   atTheStones, distance, doorOf, FIRE, fireSeat, headingTo, HUTS, insideHut, inWorld, journey, Place, Point, restingSeat, ROAMING, route, Spot, talkSpot,
   WORK_SPOTS,
@@ -20,7 +21,7 @@ const NEWCOMERS_ARRIVE = 15;
 const MORNING_BEFORE_THE_FIRST_DAY = 7;
 
 /** The hour of the day, from 6 at dawn to 30 at the next one. */
-export const hourOf = (progress: number) =>
+const hourOf = (progress: number) =>
   progress < WAKING_SHARE
     ? DAWN + (progress / WAKING_SHARE) * (NIGHTFALL - DAWN)
     : NIGHTFALL + ((progress - WAKING_SHARE) / (1 - WAKING_SHARE)) * (24 + DAWN - NIGHTFALL);
@@ -46,6 +47,14 @@ export interface Moment extends Spot {
   /** Metres walked so far, to place the feet */
   walked: number;
   talk: Talk | null;
+  /** Metres above the ground, for those who climbed up somewhere */
+  up?: number;
+  /** How far an encounter with an animal has come, from 0 to 1 */
+  progress?: number;
+  /** Today's wound is still to come */
+  unhurt?: boolean;
+  /** Who or what they look at, if it is not whoever talks to them */
+  watches?: { beast: string } | { person: string };
 }
 
 export interface Talk extends Conversation {
@@ -64,15 +73,27 @@ interface Stretch {
   way?: { points: Point[]; lengths: number[]; total: number };
   walked: number;
   talk: Talk | null;
+  up?: number;
+  scene?: Scene;
+  whom?: string;
 }
+
+/** After an encounter people need a while before they move on. */
+const BREATHER = 0.25;
+/** Hours a killed animal is left lying where it fell */
+const LEFT_LYING = 1.5;
 
 export class LiveDay {
   readonly talks: Talk[];
+  private readonly scenes: Scene[];
+  private readonly woundedAt = new Map<string, number>();
   private readonly tracks = new Map<string, Stretch[]>();
 
   /** `knows` holds what the people of each village have found out. */
   constructor(readonly day: Day, private readonly agents: Agent[], private readonly knows: ReadonlySet<string>[] = []) {
     this.talks = day.conversations.map((talk) => ({ ...talk, from: talk.start }));
+    this.scenes = day.encounters.filter(({ people, id }) => people.length && !id.includes('night')).map((one) => new Scene(one, this.workplaceOf(one)));
+    for (const { people, start } of day.encounters) for (const { name, hurt } of people) if (hurt) this.woundedAt.set(name, start + 0.6);
     agents.forEach((agent) => this.tracks.set(agent.name, this.plan(agent)));
   }
 
@@ -95,8 +116,15 @@ export class LiveDay {
     const track = this.tracks.get(name);
     if (!track) return null;
     const stretch = track.find((candidate) => hour < candidate.to) ?? track[track.length - 1];
-    const { doing, text, tool, talk, village } = stretch;
-    if (!stretch.way) return { ...stretch.spot, village, doing, text, tool, talk, walked: stretch.walked };
+    const { doing, text, tool, talk, village, up, scene, whom } = stretch;
+    const more: Partial<Moment> = { up, unhurt: hour < (this.woundedAt.get(name) ?? 0) };
+    if (scene) {
+      const { start, end, id } = scene.encounter;
+      more.progress = Math.min(1, Math.max(0, (hour - start) / (end - start)));
+      if (more.progress > 0.06) more.watches = { beast: `${id}:0` };
+    }
+    if (whom) more.watches = { person: whom };
+    if (!stretch.way) return { ...stretch.spot, village, doing, text, tool, talk, walked: stretch.walked, ...more };
 
     const { points, lengths, total } = stretch.way;
     const walked = total * Math.min(1, Math.max(0, (hour - stretch.from) / (stretch.to - stretch.from)));
@@ -115,7 +143,55 @@ export class LiveDay {
       tool,
       talk: null,
       walked: stretch.walked + walked,
+      ...more,
+      ...(doing === 'back' ? { heading: headingTo(b, a) } : {}),
     };
+  }
+
+  /** The wild animals people meet at this hour. */
+  beastsAt(hour: number): BeastMoment[] {
+    return this.day.encounters.flatMap((one) => {
+      const progress = (hour - one.start) / (one.end - one.start);
+      if (one.id.includes('night')) return progress < 0 || progress > 1 ? [] : placed(one.village, nightVisit(one, progress));
+      const scene = this.scenes.find(({ encounter }) => encounter === one);
+      const over = one.ending === 'killed' ? one.end + LEFT_LYING : one.end + 0.2;
+      if (!scene || progress < 0 || hour > over) return [];
+      return placed(one.village, scene.beasts(progress));
+    });
+  }
+
+  /** What is called out during an encounter right now. */
+  callsAt(hour: number) {
+    return this.day.encounters.flatMap(({ calls, start, end }) => {
+      const share = (hour - start) / (end - start);
+      // Everybody shouts at about the same time, some a little later.
+      return calls.filter((_, index) => share > 0.2 + index * 0.13 && share < 0.42 + index * 0.13);
+    });
+  }
+
+  /** Where the first person was working when it happened. */
+  private workplaceOf(encounter: Encounter): Point {
+    const first = this.day.activities.find((one) => one.agent === encounter.people[0].name && one.start <= encounter.start && one.end > encounter.start);
+    const { seat } = first ? this.workSpot(first, 0) : { seat: { x: 27, z: -20 } };
+    return seat;
+  }
+
+  /** Where someone works, next to the others who do the same. */
+  private workSpot(activity: Activity, bed: number) {
+    const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start && o.village === activity.village);
+    const position = sameWork.indexOf(activity);
+    const spots = (activity.kind === 'study' && !this.knows[activity.village]?.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(bed)];
+    // Once every chair at the table is taken, people read in front of their home.
+    const seat = activity.kind === 'study' && position >= spots.length ? restingSeat(bed) : standApart(spots, position);
+    return { seat, spots, position };
+  }
+
+  /** The hide on which somebody lies, in front of their home where others can look after them. */
+  private sickbed(name: string, village: number): Spot {
+    const patient = this.agents.find((agent) => agent.name === name);
+    const door = doorOf(patient ? this.bedOf(patient, village) : 0);
+    const side = door.heading + Math.PI / 2;
+    return { x: door.x + Math.sin(side) * 1.5, z: door.z + Math.cos(side) * 1.5, heading: door.heading + Math.PI / 2 };
   }
 
   /** The index of the line being said, or -1 before the first one and after the last. */
@@ -209,22 +285,71 @@ export class LiveDay {
         stay(activity.end, atFire ? 'campfire' : 'talk', activity.description, null, talk);
         continue;
       }
-      const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start && o.village === village);
-      const position = sameWork.indexOf(activity);
-      const spots = (activity.kind === 'study' && !this.knows[village]?.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(index)];
-      // Once every chair at the table is taken, people read in front of their home.
-      const seat = activity.kind === 'study' && position >= spots.length ? restingSeat(index) : standApart(spots, position);
-      go(seat, latest, `${name} is on the way`, activity.kind);
-      let stop = position;
-      while (ROAMING.has(activity.kind) && activity.end - hour > 1.5 * ROAMING_STOP_HOURS) {
-        stay(hour + ROAMING_STOP_HOURS, activity.kind, activity.description, activity.kind);
-        go(standApart(spots, ++stop), activity.end, activity.description, activity.kind);
+      if (activity.kind === 'lie') {
+        go(this.sickbed(name, village), latest, `${name} is carried outside`);
+        stay(activity.end, 'lie', activity.description);
+        continue;
       }
-      stay(activity.end, activity.kind, activity.description, activity.kind);
+      const scene = this.scenes.find(({ encounter: one }) => one.start >= activity.start && one.start < activity.end && one.people.some((person) => person.name === name));
+      const until = scene ? scene.encounter.start : activity.end;
+      if (activity.kind === 'care' && activity.whom) {
+        const bed = this.sickbed(activity.whom, village);
+        // Kneels at the side of the bed, towards the chest.
+        const beside = { x: bed.x + Math.cos(bed.heading) * 0.72 - Math.sin(bed.heading) * 0.1, z: bed.z - Math.sin(bed.heading) * 0.72 - Math.cos(bed.heading) * 0.1 };
+        go({ ...beside, heading: bed.heading - Math.PI / 2 }, latest, `${name} is on the way to ${activity.whom}`);
+        stay(until, 'care', activity.description);
+        track[track.length - 1].whom = activity.whom;
+      } else {
+        const { seat, spots, position } = this.workSpot(activity, index);
+        go(seat, Math.min(latest, until), `${name} is on the way`, activity.kind);
+        let stop = position;
+        while (!scene && ROAMING.has(activity.kind) && activity.end - hour > 1.5 * ROAMING_STOP_HOURS) {
+          stay(hour + ROAMING_STOP_HOURS, activity.kind, activity.description, activity.kind);
+          go(standApart(spots, ++stop), activity.end, activity.description, activity.kind);
+        }
+        stay(until, activity.kind, activity.description, activity.kind);
+      }
+      if (!scene) continue;
+      const { encounter } = scene;
+      const span = encounter.end - encounter.start;
+      const hurt = encounter.people.some((person) => person.name === name && person.hurt);
+      const meets = `${name} meets ${encounter.name || encounter.text}`;
+      for (const step of scene.steps(name, here)) {
+        const [from, to] = [encounter.start + step.from * span, encounter.start + step.to * span];
+        const tool = ['hunt', 'guard', 'wood', 'fish'].includes(activity.kind) ? activity.kind : null;
+        if (step.goal) {
+          const points = [here, step.goal].map((point) => inWorld(village, point));
+          const total = distance(points[0], points[1]);
+          track.push({ village, from, to, doing: step.doing, text: meets, tool, spot: inWorld(village, step.goal), way: { points, lengths: [total], total }, walked, talk: null, scene });
+          walked += total;
+          here = step.goal;
+        } else {
+          here = { ...here, heading: step.spot.heading };
+          track.push({ village, from, to, doing: step.doing, text: meets, tool, spot: inWorld(village, here), walked, talk: null, scene, up: step.up });
+        }
+        hour = to;
+      }
+      if (hurt) {
+        go(this.sickbed(name, village), activity.end + 1, `${name} limps home`);
+        stay(Math.max(activity.end, hour), 'lie', `${name} is hurt`);
+      } else {
+        stay(Math.min(activity.end, hour + BREATHER), 'stand', `${name} looks where it went`);
+        const { seat } = activity.kind === 'care' ? { seat: here } : this.workSpot(activity, index);
+        go(seat, activity.end, `${name} goes back to work`, activity.kind);
+        stay(activity.end, activity.kind, activity.description, activity.kind);
+      }
     }
 
     go(doorOf(index), NIGHTFALL + 1.5, `${name} goes home`);
     go(insideHut(index), NIGHTFALL + 1.8, `${name} goes home`);
+    const alarm = this.day.encounters.find((one) => one.id.includes('night') && one.people.some((person) => person.name === name));
+    if (alarm) {
+      stay(alarm.start, 'sleep', `${name} is awake`);
+      const spot = nightWatch(alarm);
+      go(spot, alarm.start + 1.2, `${name} has heard something`, 'torch');
+      stay(alarm.start + 3.2, 'shout', `${name} drives ${alarm.text} away`, 'torch');
+      go(insideHut(index), alarm.end + 1, `${name} goes back to bed`, 'torch');
+    }
     stay(Infinity, 'sleep', `${name} is asleep`);
     return track;
   }

@@ -2,8 +2,7 @@
 Test suite for Phase 10: Deep Human Emotions & Life Purpose systems
 """
 
-import json
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 

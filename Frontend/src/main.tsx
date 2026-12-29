@@ -10,7 +10,6 @@ import '@fontsource/alegreya-sans/700.css'
 import './index.css'
 import './world.css'
 
-// Create a client
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

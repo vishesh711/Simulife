@@ -4,9 +4,8 @@ Handles how culture, knowledge, values, and traditions pass between generations 
 """
 
 import random
-import json
 from typing import Dict, List, Any, Optional, Tuple, Set
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from enum import Enum
 from collections import defaultdict
 

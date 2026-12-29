@@ -47,6 +47,9 @@ MARKS = {
     "at_peace": Mark(0.4, {"neuroticism": -0.05}, ("patient", "wise", "gentle", "optimistic")),
     "gave_up": Mark(0.2, {"conscientiousness": -0.02, "neuroticism": 0.02}, ("cautious", "bitter", "practical")),
     "heartbreak": Mark(0.6, {"neuroticism": 0.05, "extraversion": -0.03}, ("withdrawn", "bitter", "empathetic", "stubborn")),
+    "attacked": Mark(0.7, {"neuroticism": 0.05, "openness": -0.02}, ("cautious", "brave", "withdrawn", "suspicious", "protective")),
+    "stood": Mark(0.45, {"neuroticism": -0.04, "extraversion": 0.02}, ("brave", "protective", "proud", "loyal")),
+    "ran": Mark(0.35, {"neuroticism": 0.04}, ("withdrawn", "bitter", "cautious", "brave")),
     "hunger": Mark(0.05, {"neuroticism": 0.004}, ("cautious", "practical", "suspicious")),
     "illness": Mark(0.05, {"neuroticism": 0.003, "extraversion": -0.002}, ("cautious", "brave", "gentle")),
 }

@@ -7,6 +7,10 @@ Built by `tools/build_people.py` from MakeHuman data (CC0 1.0, public domain), a
 Clothes and hair (community packs suits01, dress01 and hair01, also CC0): Margaret Toigo, Elvaerwyn, culturalibre,
 RehmanPolanski, aethelraed, mindfront and wdg.
 
+## animals/
+
+Made for this project by `tools/build_animals.py`, without other sources.
+
 ## nature/
 
 Grass, flowers and ground textures from [EZ-Tree](https://github.com/dgreenheck/ez-tree) 1.1.0. The trees are grown at

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, PEN, riverX, SEAT_HEIGHT, SHORE, stoneOf, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
+import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, OLD_TREE, PATHS, PEN, Point, riverX, SEAT_HEIGHT, SHORE, stoneOf, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
 import { seededRandom } from './noise';
 import { moveTo, NOISE_GLSL } from './terrain';
 
@@ -80,6 +80,12 @@ const boulder = (size: number, x: number, y: number, z: number) => {
   return geometry.rotateY(random() * 6).translate(x, y, z);
 };
 
+const distanceToWay = ({ x, z }: Point, a: Point, b: Point) => {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const along = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - a.x - dx * along, z - a.z - dz * along);
+};
+
 /** What the people know and have built, which decides what stands in the village. */
 export interface Progress {
   knows: ReadonlySet<string>;
@@ -88,9 +94,17 @@ export interface Progress {
   stones: number;
   /** Whether nobody lives there any more */
   abandoned: boolean;
+  /** Whether fires burn at its edge all night, against animals */
+  nightFires: boolean;
+  /** Whether a fence of thorns runs around it */
+  fence: boolean;
 }
 
 const MOST_STONES = 18;
+/** How far from the middle the fence of thorns stands, and how wide the gaps for the paths are */
+const RING = 20.6;
+const GATE = 2.1;
+const WATCH_FIRES: [number, number][] = [[10.8, -14.6], [17.6, 2.2], [3.2, 18.2], [-15.6, 8.6]];
 /** Every place has its own clay and its own reeds. */
 const CLAY = ['#f3e7d2', '#e0a987', '#c9cdbd'];
 const REED = ['#e6d6b4', '#b9ab92', '#e0c08a'];
@@ -100,8 +114,8 @@ export class Village extends THREE.Group {
   /** Things that only stand there at certain times */
   private readonly stages: { group: THREE.Group; shown: (progress: Progress) => boolean }[] = [];
   private site: THREE.Object3D = this;
-  private readonly goats: THREE.Group[] = [];
   private abandoned = false;
+  private readonly watchFlames = new THREE.Group();
   private readonly fire: Fire;
   private readonly windows = new THREE.MeshStandardMaterial({ color: '#2a1c10', emissive: '#ffa54a', emissiveIntensity: 0, roughness: 1 });
   private readonly thatch: THREE.MeshStandardMaterial;
@@ -128,6 +142,7 @@ export class Village extends THREE.Group {
     this.buildFireplace();
     this.buildWoodpile();
     this.scatterRocks();
+    this.buildOldTree();
     this.stage(({ knows }) => !knows.has('huts'), () => this.put([boulder(1, 0, 0, 0).scale(1.05, 0.85, 0.65).translate(BENCH.x, heightAt(BENCH.x, BENCH.z) + 0.28, BENCH.z)], this.stone));
     this.stage(({ knows }) => knows.has('huts'), () => this.buildWorkbench());
     this.stage(({ knows }) => !knows.has('weaving'), () => this.buildRack(this.hide));
@@ -141,6 +156,8 @@ export class Village extends THREE.Group {
     this.stage(({ knows }) => knows.has('wheel'), () => this.buildCart());
     this.stage(({ knows }) => knows.has('writing'), () => this.buildTable());
     this.stage(({ knows }) => knows.has('laws'), () => this.buildLawStone());
+    this.stage(({ nightFires, abandoned }) => nightFires && !abandoned, () => this.buildWatchFires());
+    this.stage(({ fence }) => fence, () => this.buildThorns());
     for (let i = 0; i < MOST_STONES; i++) this.stage(({ stones }) => stones > i, () => this.raiseStone(i));
   }
 
@@ -163,11 +180,7 @@ export class Village extends THREE.Group {
     if (this.abandoned) darkness = 0;
     const glow = this.fire.update(time, darkness, wind);
     this.embers.emissiveIntensity = 0.35 + 1.2 * darkness + 0.2 * Math.sin(time * 5) * Math.sin(time * 2.3);
-    this.goats.forEach((goat, index) => {
-      // Heads go down to graze and up to look around.
-      const graze = Math.min(1, Math.max(0, 0.5 + 1.6 * Math.sin(time * 0.23 + index * 2.1)));
-      goat.children[1].rotation.x = 0.15 + 1.15 * graze + 0.05 * Math.sin(time * 6 + index) * graze;
-    });
+    this.watchFlames.visible = darkness > 0.25;
     this.windows.emissiveIntensity = darkness * (1.5 + 0.2 * Math.sin(time * 7) * Math.sin(time * 3.1));
     return this.abandoned ? 0 : glow;
   }
@@ -454,17 +467,6 @@ export class Village extends THREE.Group {
 
   private buildPen() {
     this.fence(PEN.x, PEN.z, PEN.width, PEN.depth);
-    const coats = ['#8a6b4c', '#d9cfbd', '#4c3a2c', '#b08d64', '#e4ddcf'];
-    coats.forEach((coat, index) => {
-      const x = PEN.x - 3.4 + index * 1.7;
-      const z = PEN.z + Math.sin(index * 2.4) * 1.9;
-      const goat = buildGoat(standard(clay(), coat, 3), this.dark);
-      goat.position.set(x, heightAt(x, z), z);
-      goat.rotation.y = index * 2.3;
-      goat.scale.setScalar(index === 3 ? 0.62 : 0.95 + 0.05 * (index % 3));
-      this.goats.push(goat);
-      this.site.add(goat);
-    });
   }
 
   private fence(x: number, z: number, width: number, depth: number) {
@@ -510,6 +512,75 @@ export class Village extends THREE.Group {
     this.put(rails, this.wood);
   }
 
+  /** Small fires at the edge, lit when it gets dark. */
+  private buildWatchFires() {
+    const stones: THREE.BufferGeometry[] = [];
+    // Real lights would cost too much for fires nobody sits at.
+    const glow = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec2 vUv; void main() { float near = max(0.0, 1.0 - 2.0 * length(vUv - 0.5)); gl_FragColor = vec4(vec3(0.34, 0.13, 0.035) * near * near, 1.0); }`,
+    });
+    const logs: THREE.BufferGeometry[] = [];
+    for (const [x, z] of WATCH_FIRES) {
+      const ground = heightAt(x, z);
+      for (let i = 0; i < 9; i++) stones.push(boulder(0.13, x + Math.sin(i * 0.7) * 0.48, ground + 0.05, z + Math.cos(i * 0.7) * 0.48));
+      for (let i = 0; i < 5; i++) logs.push(between(at(x + Math.sin(i * 1.26) * 0.36, ground + 0.04, z + Math.cos(i * 1.26) * 0.36), at(x, ground + 0.42, z), 0.045, 0.035));
+      const fire = new THREE.Group();
+      fire.position.set(x, ground, z);
+      fire.add(...flames(this.fire.uniforms, 0.62));
+      fire.add(new THREE.Mesh(new THREE.CircleGeometry(3.4, 32).rotateX(-Math.PI / 2).translate(0, 0.09, 0), glow));
+      this.watchFlames.add(fire);
+    }
+    this.site.add(this.watchFlames);
+    this.put(stones, this.stone);
+    this.put(logs, this.wood);
+  }
+
+  /** Sharpened posts and thorny branches, with gaps where the paths lead out. */
+  private buildThorns() {
+    const posts: THREE.BufferGeometry[] = [];
+    const twigs: THREE.BufferGeometry[] = [];
+    const gates = [...Object.values(PATHS).flat(), { x: 0, z: RING }];
+    const steps = 230;
+    for (let i = 0; i < steps; i++) {
+      const angle = (i / steps) * 2 * Math.PI;
+      const reach = RING + 0.5 * Math.sin(angle * 5) + 0.25 * (random() - 0.5);
+      const [x, z] = [Math.sin(angle) * reach, Math.cos(angle) * reach];
+      const way = Object.values(PATHS).some(([a, b]) => distanceToWay({ x, z }, a, b) < GATE) || gates.some((gate) => Math.hypot(gate.x - x, gate.z - z) < GATE);
+      const taken = [STUMP, CART].some((spot) => Math.hypot(spot.x - x, spot.z - z) < 2) || (Math.abs(x - FIELD.x) < FIELD.width / 2 + 1.4 && Math.abs(z - FIELD.z) < FIELD.depth / 2 + 1.4);
+      if (way || taken) continue;
+      const ground = heightAt(x, z);
+      if (i % 2 === 0) {
+        const lean = 0.35 + random() * 0.25;
+        posts.push(between(at(x, ground - 0.25, z), at(x + Math.sin(angle) * lean, ground + 1.25 + random() * 0.3, z + Math.cos(angle) * lean), 0.055, 0.008));
+      }
+      for (let k = 0; k < 7; k++) {
+        const [turn, up] = [random() * 7, random()];
+        const from = at(x + (random() - 0.5) * 0.7, ground + 0.05 + up * 0.7, z + (random() - 0.5) * 0.7);
+        twigs.push(between(from, from.clone().add(at(Math.sin(turn) * 0.55, (random() - 0.35) * 0.5, Math.cos(turn) * 0.55)), 0.012, 0.003));
+      }
+    }
+    this.put(posts, this.wood);
+    this.put(twigs, this.dark);
+  }
+
+  private buildOldTree() {
+    const { x, z } = OLD_TREE;
+    const ground = heightAt(x, z);
+    const parts = [between(at(x, ground - 0.4, z), at(x + 0.1, ground + 2.6, z - 0.1), 0.27, 0.21), between(at(x + 0.1, ground + 2.5, z - 0.1), at(x - 0.35, ground + 6.4, z + 0.3), 0.21, 0.05)];
+    const branch = (up: number, turn: number, long: number) => {
+      const from = at(x + 0.1 - 0.09 * Math.max(0, up - 2.5), ground + up, z - 0.1 + 0.08 * Math.max(0, up - 2.5));
+      const to = from.clone().add(at(Math.sin(turn) * long, long * 0.42, Math.cos(turn) * long));
+      parts.push(between(from, to, 0.075, 0.035));
+      for (const aside of [-0.7, 0.6]) parts.push(between(to, to.clone().add(at(Math.sin(turn + aside) * long * 0.5, long * 0.35, Math.cos(turn + aside) * long * 0.5)), 0.035, 0.008));
+    };
+    [[1.5, 0.6, 0.35], [2.0, 3.4, 0.9], [2.7, 1.4, 1.5], [3.3, 4.6, 1.4], [3.9, 2.6, 1.2], [4.6, 0.3, 1], [5.2, 4, 0.7]].forEach(([up, turn, long]) => branch(up, turn, long));
+    this.put(parts, this.wood);
+  }
+
   private buildJetty() {
     const z = -6;
     const shore = riverX(z) + SHORE;
@@ -540,79 +611,48 @@ export class Village extends THREE.Group {
   }
 }
 
-/** A small goat: the body first, then the neck and head, which turn to graze. */
-const buildGoat = (coat: THREE.Material, dark: THREE.Material) => {
-  const goat = new THREE.Group();
-  const ball = (r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) =>
-    new THREE.SphereGeometry(r, 18, 12).scale(sx, sy, sz).translate(x, y, z);
-  const mesh = (parts: THREE.BufferGeometry[], material: THREE.Material) => {
-    const made = new THREE.Mesh(mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))), material);
-    made.castShadow = made.receiveShadow = true;
-    return made;
-  };
-  const legs = [[-0.11, 0.27], [0.11, 0.27], [-0.11, -0.27], [0.11, -0.27]].flatMap(([x, z]) => [
-    between(at(x, 0.5, z), at(x, 0.26, z + (z < 0 ? -0.03 : 0.02)), 0.062, 0.036), between(at(x, 0.27, z + (z < 0 ? -0.03 : 0.02)), at(x, 0, z), 0.034, 0.028),
-  ]);
-  const body = mesh([
-    ball(0.2, 0.92, 1, 1.15, 0, 0.62, 0.2), ball(0.21, 1, 1, 1.5, 0, 0.6, -0.02), ball(0.19, 0.95, 1, 1.1, 0, 0.64, -0.24),
-    between(at(0, 0.74, -0.42), at(0, 0.84, -0.52), 0.045, 0.02), ...legs,
-  ], coat);
-  const neck = new THREE.Group();
-  neck.position.set(0, 0.68, 0.34);
-  neck.add(
-    mesh([
-      between(at(0, -0.06, -0.04), at(0, 0.3, 0.16), 0.12, 0.075), ball(0.095, 0.85, 1, 1.15, 0, 0.36, 0.2), between(at(0, 0.36, 0.22), at(0, 0.28, 0.42), 0.075, 0.045),
-      ball(0.05, 1, 0.9, 1, 0, 0.28, 0.42), between(at(0.07, 0.4, 0.17), at(0.2, 0.36, 0.14), 0.035, 0.012), between(at(-0.07, 0.4, 0.17), at(-0.2, 0.36, 0.14), 0.035, 0.012),
-      between(at(0, 0.23, 0.36), at(0, 0.12, 0.35), 0.025, 0.006),
-    ], coat),
-    mesh([
-      ...[-1, 1].flatMap((side) => [
-        between(at(side * 0.035, 0.44, 0.19), at(side * 0.06, 0.58, 0.1), 0.022, 0.016), between(at(side * 0.06, 0.58, 0.1), at(side * 0.09, 0.62, -0.03), 0.016, 0.005),
-        ball(0.014, 1, 1, 1, side * 0.07, 0.38, 0.27),
-      ]),
-    ], dark)
-  );
-  goat.add(body, neck);
-  return goat;
-};
-
 const SPARKS = 46;
+
+/** Sheets of fire that cross each other. */
+const flames = (uniforms: { uTime: THREE.IUniform; uDark: THREE.IUniform }, size: number) => {
+  const flame = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv; uniform float uTime, uDark;
+      ${NOISE_GLSL}
+      void main() {
+        vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
+        p.x += (fbm(vec2(p.x * 2.0, p.y * 2.5 - uTime * 2.2)) - 0.48) * p.y * 1.5;
+        float shape = 1.0 - smoothstep(0.0, 0.62 * (1.0 - p.y) + 0.02, abs(p.x));
+        float heat = shape * (0.45 + 0.9 * fbm(vec2(p.x * 3.0, p.y * 3.0 - uTime * 3.0))) * smoothstep(0.0, 0.08, p.y) * smoothstep(0.98, 0.55, p.y);
+        vec3 color = mix(vec3(1.0, 0.18, 0.02), vec3(1.0, 0.72, 0.25), smoothstep(0.25, 0.85, heat));
+        gl_FragColor = vec4(color * heat * mix(0.95, 1.5, uDark), heat);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return Array.from({ length: 4 }, (_, i) => {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.5).translate(0, 0.78, 0).scale(size, size, size), flame);
+    sheet.rotation.y = (i * Math.PI) / 4;
+    return sheet;
+  });
+};
 
 /** Flames, smoke and the light they throw. */
 class Fire extends THREE.Group {
-  private readonly uniforms = { uTime: { value: 0 }, uWind: { value: 0 }, uDark: { value: 0 } };
+  readonly uniforms = { uTime: { value: 0 }, uWind: { value: 0 }, uDark: { value: 0 } };
 
   constructor() {
     super();
     const ground = heightAt(FIRE.x, FIRE.z);
     this.position.set(FIRE.x, ground, FIRE.z);
 
-    const flame = new THREE.ShaderMaterial({
-      uniforms: this.uniforms,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: /* glsl */ `
-        varying vec2 vUv; uniform float uTime, uDark;
-        ${NOISE_GLSL}
-        void main() {
-          vec2 p = vec2((vUv.x - 0.5) * 2.0, vUv.y);
-          p.x += (fbm(vec2(p.x * 2.0, p.y * 2.5 - uTime * 2.2)) - 0.48) * p.y * 1.5;
-          float shape = 1.0 - smoothstep(0.0, 0.62 * (1.0 - p.y) + 0.02, abs(p.x));
-          float heat = shape * (0.45 + 0.9 * fbm(vec2(p.x * 3.0, p.y * 3.0 - uTime * 3.0))) * smoothstep(0.0, 0.08, p.y) * smoothstep(0.98, 0.55, p.y);
-          vec3 color = mix(vec3(1.0, 0.18, 0.02), vec3(1.0, 0.72, 0.25), smoothstep(0.25, 0.85, heat));
-          gl_FragColor = vec4(color * heat * mix(0.95, 1.5, uDark), heat);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    for (let i = 0; i < 4; i++) {
-      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.5).translate(0, 0.78, 0), flame);
-      sheet.rotation.y = (i * Math.PI) / 4;
-      this.add(sheet);
-    }
+    this.add(...flames(this.uniforms, 1));
 
     // Smoke drifts from the fire and from the top of every hut.
     const seeds = new Float32Array(SPARKS * (HUTS.length + 1) * 4);

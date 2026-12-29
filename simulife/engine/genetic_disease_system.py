@@ -4,9 +4,8 @@ Handles hereditary conditions, disease progression, and genetic health impacts.
 """
 
 import random
-import json
-from typing import Dict, List, Any, Optional, Tuple, Set
-from dataclasses import dataclass, asdict
+from typing import Dict, List, Any, Optional, Tuple
+from dataclasses import dataclass
 from enum import Enum
 
 

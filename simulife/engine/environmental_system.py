@@ -4,8 +4,7 @@ Makes weather, seasons, and environmental conditions significantly affect agent 
 """
 
 import random
-import json
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Tuple
 from dataclasses import dataclass
 from enum import Enum
 
