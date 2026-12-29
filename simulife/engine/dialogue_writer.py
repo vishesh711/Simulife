@@ -28,7 +28,8 @@ Below are the villagers and today's talks, in the order they happen. Write what 
   Flat: "I want to lead the band." "You speak well." "I trust you."
   Alive: "Three of us at the river and nobody watching the meat. Who decided that?" "Nobody decided. That's how it goes here." "Then maybe somebody should."
   The example only shows the manner. Never reuse its words.
-- Each talk has a spark that sets it off. Follow it, and let something small change by the last line: a promise, a refusal, a secret, a laugh.
+- Each talk has a spark that sets it off. Follow it, but fit it to the work each of them really did before the talk. Whoever was in the forest did not spoil a stone in the village.
+  Then let something small change by the last line: a promise, a refusal, a secret, a laugh.
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
 - What someone thought this morning may slip out, or be hidden.
@@ -94,7 +95,7 @@ def describe_day(
     for number, talk in enumerate(talks, 1):
         place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
         parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
-        parts.append(f"   Spark: {spark(talk)}")
+        parts.append(f"   Spark: {spark(talk, activities)}")
         if len(talk.participants) == 2:
             for name, other in (talk.participants, talk.participants[::-1]):
                 for memory in memories_of(by_name[name], other):
@@ -134,9 +135,19 @@ SPARKS = {
 }
 
 
-def spark(talk: Any) -> str:
+def spark(talk: Any, activities: List[Any]) -> str:
+    """Why two people start talking, and what each of them really did just before."""
     a, b = random.sample(talk.participants, 2)
-    return random.choice(SPARKS[talk.tone]).format(a=a, b=b) + "."
+    text = random.choice(SPARKS[talk.tone]).format(a=a, b=b) + "."
+    for name in (a, b):
+        done = [
+            activity.description
+            for activity in activities
+            if activity.agent == name and activity.kind != "talk" and activity.end <= talk.start
+        ]
+        if done:
+            text += f" Before this: {done[-1]}."
+    return text
 
 
 def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str]) -> str:

@@ -27,12 +27,14 @@ Decide as that person would, from their character, mood, aims, relationships and
 - Nobody does the same thing day after day without a reason. A strange idea is worth following.
 - "morning" and "afternoon" are one word each from the list of work. The ill and the exhausted should rest.
 - "meet" is the name of a villager they look for at noon, or "anyone", or "nobody" if they want to be alone.
-- "thought" is what they think to themselves about today, in the first person, 8 to 20 words. It says why, with a concrete detail, and does not just repeat their aim. People know nothing about our time.
+- "thought" is what they think to themselves about today, in the first person, 8 to 20 words. It says why, with a concrete detail, and does not repeat their aim. Avoid starting with "I will".
+  Flat: "I will make strong tools to keep my family safe." Alive: "That blade snapped in my hand yesterday. Not again, not with a child behind me."
+  The example only shows the manner. Never reuse its words. People know nothing about our time.
 - "aim" is only for someone whose life has just changed direction: what they now want, starting with a verb, at most 8 words. Leave it out for nearly everyone.
 - Use only the people, work and facts given.
 
 Answer with JSON only, in this form, with one entry for every person:
-{"people": [{"name": "Name", "morning": "work", "afternoon": "work", "meet": "Name", "thought": "I ..."}]}"""
+{"people": [{"name": "Name", "morning": "work", "afternoon": "work", "meet": "Name", "thought": "..."}]}"""
 
 
 @dataclass

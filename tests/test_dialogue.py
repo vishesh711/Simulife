@@ -238,7 +238,12 @@ def test_missing_key_says_which_one(monkeypatch):
 
 def test_every_talk_gets_a_spark(engine):
     prompt = live(engine).prompts[0]
-    assert prompt.count("   Spark: ") == len(engine.daily_life.conversations)
+    sparks = [line for line in prompt.splitlines() if line.startswith("   Spark: ")]
+    assert len(sparks) == len(engine.daily_life.conversations)
+    morning = {a.agent: a.description for a in engine.daily_life.activities if a.start == 7}
+    for conversation, line in zip(engine.daily_life.conversations, sparks):
+        if conversation.start < 14:  # at noon, both come from their morning's work
+            assert all(f"Before this: {morning[name]}." in line for name in conversation.participants)
 
 
 def test_routine_notes_are_no_news(engine):
