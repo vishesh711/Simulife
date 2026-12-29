@@ -12,10 +12,12 @@ goals, moods, relationships, work and recent events.
 """
 
 import random
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..agents.llm_integration import MockLLMProvider, ModelError
+from .civilisation import Civilisation
 from .dialogue_writer import WrittenTalk, write_day
 
 FAMILY = {"family", "sister", "brother", "mother", "father", "son", "daughter", "parent", "child", "sibling"}
@@ -50,6 +52,22 @@ WORK = {
         ("provide",),
         {"water": 0.50},
     ),
+    "well": Work(
+        "village_center",
+        "draws water from the well",
+        "drew water from the well",
+        ("survival", "athletics"),
+        ("provide",),
+        {"water": 0.60},
+    ),
+    "hunt": Work(
+        "forest",
+        "hunts",
+        "went hunting",
+        ("survival", "exploration", "combat"),
+        ("provide", "explore"),
+        {"food": 0.26},
+    ),
     "forage": Work(
         "forest",
         "gathers berries and mushrooms",
@@ -74,7 +92,7 @@ WORK = {
         "chops firewood",
         "chopped firewood",
         ("combat", "athletics", "crafting"),
-        ("provide", "defenses"),
+        ("provide", "homes"),
         {"materials": 0.30},
     ),
     "build": Work(
@@ -82,7 +100,7 @@ WORK = {
         "repairs the huts",
         "worked on the huts",
         ("crafting", "strategy"),
-        ("defenses", "protect"),
+        ("homes", "protect"),
         {"shelter": 0.30, "materials": -0.10},
     ),
     "craft": Work(
@@ -90,7 +108,7 @@ WORK = {
         "makes tools",
         "made a few new tools",
         ("crafting",),
-        ("defenses", "resources"),
+        ("homes", "resources"),
         {"tools": 0.20, "materials": -0.08},
     ),
     "herbs": Work(
@@ -113,8 +131,8 @@ WORK = {
         "village_center",
         "studies old writings",
         "studied the old writings",
-        ("research", "magic_theory", "wisdom", "politics"),
-        ("learn", "ancient", "magic", "power"),
+        ("research", "wisdom", "observation", "storytelling"),
+        ("learn", "ancient", "understand", "lead"),
         {"knowledge": 0.15},
     ),
     "guard": Work(
@@ -122,10 +140,10 @@ WORK = {
         "keeps watch over the village",
         "kept watch over the village",
         ("combat", "strategy", "leadership"),
-        ("protect", "power", "superiority"),
+        ("protect", "lead"),
         {},
     ),
-    "rest": Work("village_center", "rests by the hut", "rested for a while", ("meditation",), ("peace",), {}),
+    "rest": Work("village_center", "rests at home", "rested for a while", ("meditation",), ("peace",), {}),
 }
 
 SEASON_HARVEST = {"spring": 1.0, "summer": 1.2, "autumn": 1.3, "fall": 1.3, "winter": 0.75}
@@ -156,7 +174,9 @@ class Conversation:
 
 
 class DailyLife:
-    def __init__(self):
+    def __init__(self, civilisation: Optional[Civilisation] = None):
+        self.civilisation = civilisation or Civilisation()
+        self.discovery: Optional[Dict[str, str]] = None  # what someone found out on the last day
         self.activities: List[Activity] = []
         self.conversations: List[Conversation] = []
         self.model: Optional[str] = None  # the language model asked for the last day, if any
@@ -170,6 +190,7 @@ class DailyLife:
             return []
 
         worked: Dict[str, str] = {}
+        self.discovery = None
         self._work(world, people, FIRST_WORK, worked)
         self._meet(world, people, MIDDAY_TALK, worked)
         self._work(world, people, SECOND_WORK, worked)
@@ -177,6 +198,7 @@ class DailyLife:
         self._gather_at_fire(world, people, worked)
         self._take_away(world, people, self._let_model_write(world, people))
         self._share_and_recover(people)
+        self._learn(world, people)
 
         return [
             {
@@ -196,24 +218,49 @@ class DailyLife:
 
     # Work
 
+    def _learn(self, world: Any, people: List[Any]) -> None:
+        """What people tried today may lead to something nobody has known before."""
+        work: Dict[str, List[str]] = {}
+        for activity in self.activities:
+            if activity.kind in WORK:
+                work.setdefault(activity.agent, []).append(activity.kind)
+        self.discovery = self.civilisation.learn_from_work(people, work, world.current_day)
+        if self.discovery:
+            for agent in people:
+                own = agent.name == self.discovery["by"]
+                agent.memory.store_memory(
+                    f"I found out something new. {self.discovery['news']}" if own else self.discovery["news"],
+                    importance=0.95 if own else 0.8,
+                    emotion="proud" if own else "amazed",
+                    day=world.current_day,
+                    memory_type="experience",
+                )
+
     def _work(self, world: Any, people: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
         stock = {name: average(people, name) for name in ("food", "water", "shelter", "materials", "tools")}
         healthy = min(agent.health for agent in people) > 0.7
         cold_ahead = world.season in ("autumn", "winter")
+        busy: Counter = Counter()  # how many already do each kind of work
         for agent in random.sample(people, len(people)):
-            kind = "rest" if agent.age < 6 else self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead)
+            kind = (
+                "rest"
+                if agent.age < 6
+                else self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead, busy)
+            )
             work = WORK[kind]
+            does, did = self.civilisation.manner(kind, work.does, work.did)
             worked[agent.name] = kind
+            busy[kind] += 1
             agent.location = work.location
             agent.energy = max(0.0, min(1.0, agent.energy + (0.15 if kind == "rest" else -0.12)))
-            agent.last_action = f"{agent.name} {work.does}"
+            agent.last_action = f"{agent.name} {does}"
             agent.action_history = (agent.action_history + [agent.last_action])[-50:]
-            agent.memory.store_memory(f"I {work.did}", importance=0.3, emotion=agent.emotion, memory_type="experience")
+            agent.memory.store_memory(f"I {did}", importance=0.3, emotion=agent.emotion, memory_type="experience")
 
             skill = max([skill_level(agent, name) for name in work.skills] or [0.5])
             for resource, amount in work.effects.items():
                 if amount > 0:
-                    amount *= (0.7 + 0.6 * skill) * (0.6 + 0.4 * agent.health)
+                    amount *= (0.7 + 0.6 * skill) * (0.6 + 0.4 * agent.health) * self.civilisation.gain(kind)
                 if resource == "food":
                     amount *= SEASON_HARVEST.get(world.season, 1.0)
                 if resource == "medicine":
@@ -227,13 +274,23 @@ class DailyLife:
                         change_resource(person, resource, amount * 5 / max(5, len(people)))
 
             self.activities.append(
-                Activity(agent.name, kind, work.location, *hours, description=f"{agent.name} {work.does}")
+                Activity(agent.name, kind, work.location, *hours, description=f"{agent.name} {does}")
             )
 
-    def _choose_work(self, agent: Any, stock: Dict[str, float], previous: Optional[str], healthy: bool, cold_ahead: bool) -> str:
+    def _choose_work(
+        self,
+        agent: Any,
+        stock: Dict[str, float],
+        previous: Optional[str],
+        healthy: bool,
+        cold_ahead: bool,
+        busy: Counter,
+    ) -> str:
         wants = " ".join([agent.current_goal or "", *agent.goals]).lower()
         scores = {}
         for kind, work in WORK.items():
+            if not self.civilisation.possible(kind):
+                continue
             score = random.uniform(0, 0.5)
             score += 0.8 * max([skill_level(agent, name) for name in work.skills] or [0])
             score += 0.5 * any(word in wants for word in work.goals)
@@ -249,6 +306,7 @@ class DailyLife:
                     score -= 5  # not enough materials
             if kind == previous:
                 score -= 0.6
+            score -= 0.35 * busy[kind]  # people spread out over what there is to do
             scores[kind] = score
         scores["rest"] = 2.5 if agent.energy < 0.2 or agent.health < 0.25 else 0.2
         return max(scores, key=scores.get)
@@ -308,7 +366,7 @@ class DailyLife:
         group = location == "campfire"
         relation = "" if len(people) < 2 else relationship(people[0], people[1])
         tone = "warm" if group or relation in CLOSE else "hostile" if relation in HOSTILE else "neutral"
-        writer = Dialogue(world, people, worked, tone)
+        writer = Dialogue(world, people, worked, tone, self.civilisation)
         topic, lines = writer.campfire() if group else writer.pair()
         talk = Conversation(
             f"day{world.current_day}-talk{len(self.conversations) + 1}",
@@ -334,7 +392,7 @@ class DailyLife:
             return {}
         self.model = getattr(provider, "model", type(provider).__name__)
         try:
-            written = write_day(provider, world, people, self.activities, talks)
+            written = write_day(provider, world, people, self.activities, talks, self.civilisation.describe())
         except ModelError as problem:
             self.model_problem = str(problem)
             print(f"⚠️ {self.model} did not write today's conversations. {problem}")
@@ -414,7 +472,15 @@ class DailyLife:
 class Dialogue:
     """Composes spoken lines out of what is true for the speakers right now."""
 
-    def __init__(self, world: Any, people: List[Any], worked: Dict[str, str], tone: str):
+    def __init__(
+        self,
+        world: Any,
+        people: List[Any],
+        worked: Dict[str, str],
+        tone: str,
+        civilisation: Optional[Civilisation] = None,
+    ):
+        self.civilisation = civilisation or Civilisation()
         self.world, self.people, self.worked, self.tone = world, people, worked, tone
         self.lines: List[Dict[str, str]] = []
 
@@ -427,6 +493,8 @@ class Dialogue:
         a, b = self.people
         self._greet(a, b)
         topics = [self._goal, self._work, self._weather]
+        if self.tone != "hostile" and self.civilisation.hunch([self.worked[a.name]]):
+            topics += [self._hunch] * 2
         if min(a.health, b.health) < 0.5:
             topics = [self._health] * 2 + topics
         if self._latest_event():
@@ -451,8 +519,8 @@ class Dialogue:
         )
         self.say(
             second,
-            f"I {WORK[self.worked[second.name]].did} today. My legs feel it.",
-            f"I {WORK[self.worked[second.name]].did}. I could eat all of this myself.",
+            f"I {self._did(second)} today. My legs feel it.",
+            f"I {self._did(second)}. I could eat all of this myself.",
         )
         event = self._latest_event()
         if event:
@@ -512,14 +580,24 @@ class Dialogue:
         return f"wanting to {infinitive(a)}"
 
     def _work(self, a: Any, b: Any) -> str:
-        mine, theirs = WORK[self.worked[a.name]], WORK[self.worked[b.name]]
-        self.say(a, f"I {mine.did} earlier. What about you?")
-        self.say(b, f"I {theirs.did}. {self._tired(b)}")
+        self.say(a, f"I {self._did(a)} earlier. What about you?")
+        self.say(b, f"I {self._did(b)}. {self._tired(b)}")
         if self.tone == "hostile":
             self.say(a, "Is that all? I did more before breakfast.")
         else:
             self.say(a, "We would be lost without you.", "Next time, call me. I will help.")
         return "the day's work"
+
+    def _did(self, agent: Any) -> str:
+        kind = self.worked[agent.name]
+        return self.civilisation.manner(kind, WORK[kind].does, WORK[kind].did)[1]
+
+    def _hunch(self, a: Any, b: Any) -> str:
+        """Before a discovery comes somebody with a strange idea."""
+        self.say(a, self.civilisation.hunch([self.worked[a.name]]))
+        self.say(b, "You think too much. Eat something.", "Nobody has ever done that.", "Show me. I want to see it.")
+        self.say(a, "Maybe it is foolish. I will try it anyway.", "Give me a few more days. You will see.")
+        return "a strange idea"
 
     def _weather(self, a: Any, b: Any) -> str:
         remark = {

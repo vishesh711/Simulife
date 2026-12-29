@@ -39,6 +39,7 @@ export class Terrain extends THREE.Group {
       uGrassTint: { value: new THREE.Color() },
       uSnow: { value: 0 },
       uWet: { value: 0 },
+      uField: { value: 0 },
     };
     const material = groundMaterial(this.ground, textures.dirtNormal);
     const near = new THREE.Mesh(landscape(NEAR, 190, 1), material);
@@ -52,6 +53,10 @@ export class Terrain extends THREE.Group {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     };
     this.add(near, far, new THREE.Mesh(riverSurface(), waterMaterial(this.river)));
+  }
+
+  setField(ploughed: boolean) {
+    this.ground.uField.value = ploughed ? 1 : 0;
   }
 
   setSeason(look: SeasonLook, wet: number) {
@@ -115,7 +120,7 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         /* glsl */ `#include <common>
         varying vec3 vWorld; varying vec3 vUp;
         uniform sampler2D uGrassMap, uDirtMap, uDirtNormal, uMask;
-        uniform vec3 uGrassTint; uniform float uSnow, uWet;
+        uniform vec3 uGrassTint; uniform float uSnow, uWet, uField;
         ${NOISE_GLSL}
         // Two overlapping scales hide the repetition of the texture.
         vec3 tiled(sampler2D map, vec2 p, float size) {
@@ -129,6 +134,8 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         vec2 ground = vWorld.xz;
         float away = length(ground);
         vec2 mask = away < ${(MASK_EXTENT / 2 - 1).toFixed(1)} ? texture2D(uMask, ground / ${MASK_EXTENT.toFixed(1)} + 0.5).rg : vec2(0.0);
+        mask.g *= uField;
+        mask.r = max(mask.r, mask.g);
         vec3 grass = tiled(uGrassMap, ground, 3.0) * uGrassTint * (0.7 + 0.8 * fbm(ground * 0.06)) * 1.35;
         vec3 dirt = tiled(uDirtMap, ground, 2.6) * vec3(0.95, 0.85, 0.72);
         float furrow = 0.62 + 0.38 * smoothstep(0.1, 0.8, abs(fract(ground.y / 1.3 - 0.1) - 0.5) * 2.0);

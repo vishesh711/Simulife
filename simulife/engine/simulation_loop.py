@@ -12,6 +12,7 @@ from typing import Dict, List, Any, Optional, Tuple
 from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
+from .civilisation import Civilisation
 from .daily_life import DailyLife
 from .newcomers import traveller
 from .advanced_events import AdvancedEventSystem
@@ -75,7 +76,8 @@ class SimulationEngine:
         self.family_manager = FamilyManager()
         
         # Initialize advanced event system
-        self.daily_life = DailyLife()
+        self.civilisation = Civilisation()
+        self.daily_life = DailyLife(self.civilisation)
         self.event_system = AdvancedEventSystem()
         
         # Initialize Phase 3 completion systems
@@ -259,6 +261,13 @@ class SimulationEngine:
                 for agent in self.agents:
                     self.resource_system.initialize_agent_resources(agent)
                 interactions = self.daily_life.live_day(self.world, self.agents)
+                discovery = self.daily_life.discovery
+                if discovery:
+                    self._announce([discovery["by"]], "discovery", discovery["news"], 1.0)
+                    if verbose:
+                        print(f"   💡 Discovery: {discovery['news']}")
+                self.environmental_system.housing = self.civilisation.housing
+                self.environmental_system.warmth = self.civilisation.warmth
                 self._process_debates(interactions)
                 day_summary["interactions"] = interactions
             except Exception as e:
@@ -1093,6 +1102,9 @@ class SimulationEngine:
         with open(os.path.join(save_path, "agents.json"), 'w') as f:
             json.dump(agents_data, f, indent=2)
         
+        with open(os.path.join(save_path, "civilisation.json"), 'w') as f:
+            json.dump(self.civilisation.to_dict(), f, indent=2)
+        
         # Save simulation stats
         with open(os.path.join(save_path, "simulation_stats.json"), 'w') as f:
             json.dump(self.stats, f, indent=2)
@@ -1119,6 +1131,11 @@ class SimulationEngine:
                 for agent_data in agents_data:
                     agent = BaseAgent(agent_data, self.world.current_day)
                     self.agents.append(agent)
+            
+            civilisation_file = os.path.join(save_path, "civilisation.json")
+            if os.path.exists(civilisation_file):
+                with open(civilisation_file, 'r') as f:
+                    self.civilisation.restore(json.load(f))
             
             # Load stats
             stats_file = os.path.join(save_path, "simulation_stats.json")

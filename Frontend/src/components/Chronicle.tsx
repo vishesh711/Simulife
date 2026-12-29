@@ -1,16 +1,15 @@
 import { X } from 'lucide-react';
-import type { Milestone, SimulationEvent, SimulationState } from '@/services/api';
+import type { SimulationEvent, SimulationState } from '@/services/api';
 
 interface Props {
   state: SimulationState;
   events: SimulationEvent[];
-  milestones: Milestone[];
   onClose: () => void;
 }
 
 /** What has happened to the village so far. */
-export const Chronicle = ({ state, events, milestones, onClose }: Props) => {
-  const reached = milestones.filter((milestone) => milestone.achievedDay !== null);
+export const Chronicle = ({ state, events, onClose }: Props) => {
+  const { age, discoveries } = state.civilisation;
   const failures = Object.entries(state.systemErrors);
   return (
     <aside className="panel chronicle" aria-label="Chronicle">
@@ -18,7 +17,7 @@ export const Chronicle = ({ state, events, milestones, onClose }: Props) => {
         <div>
           <h2>Chronicle</h2>
           <p className="quiet">
-            {state.population} living, {state.births} born, {state.deaths} died. {state.phase}.
+            {state.population} living, {state.births} born, {state.deaths} died. {age}.
           </p>
         </div>
         <button className="icon-button" onClick={onClose} aria-label="Close the chronicle">
@@ -40,6 +39,27 @@ export const Chronicle = ({ state, events, milestones, onClose }: Props) => {
       )}
 
       <section>
+        <h3>What they have found out</h3>
+        {discoveries.length === 0 && (
+          <p className="quiet">They know fire, stone tools and tents of hide, as people did for most of our past.</p>
+        )}
+        <ul className="entries">
+          {[...discoveries].reverse().map((discovery) => (
+            <li key={discovery.id}>
+              <span className="quiet">Day {discovery.day}</span>
+              <span>
+                <strong>{discovery.title}</strong>
+                <br />
+                {discovery.news}.
+                <br />
+                <span className="quiet">{discovery.history}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
         <h3>Events</h3>
         {events.length === 0 && <p className="quiet">Nothing has happened yet.</p>}
         <ul className="entries">
@@ -52,18 +72,6 @@ export const Chronicle = ({ state, events, milestones, onClose }: Props) => {
         </ul>
       </section>
 
-      <section>
-        <h3>Milestones</h3>
-        {reached.length === 0 && <p className="quiet">None reached yet.</p>}
-        <ul className="entries">
-          {reached.map((milestone) => (
-            <li key={milestone.id}>
-              <span className="quiet">Day {milestone.achievedDay}</span>
-              <span>{milestone.title}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
     </aside>
   );
 };

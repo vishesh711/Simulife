@@ -74,6 +74,18 @@ Open http://localhost:5173 in a browser with graphics acceleration. The village 
 Press **Play** to watch everyone work, meet and talk. Drag to look around, scroll to move closer, and click a person to
 follow them. A day takes five minutes at normal speed.
 
+### A civilisation from nothing
+
+The people start as a small band of gatherers with fire, stone tools and tents of hide. Nothing else is given to them.
+Whoever hunts, digs, builds or watches the sky gets ideas from that work, and one day somebody works something out: the
+bow, pottery, huts, farming, the well, herding, weaving, copper, the wheel, writing, laws, bronze and iron. Each step
+follows from earlier ones, as it did in human history, and changes how they live and what stands in the village.
+The Chronicle lists what they have found out, who did it, and when people did the same in our own past. The path from
+the bow to iron takes about a year of village time, where real people needed tens of thousands of years.
+
+Dates are what archaeologists currently think. Some early ones, such as the first bows, are still debated.
+`simulife/engine/civilisation.py` holds the whole path.
+
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 

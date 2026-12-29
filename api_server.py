@@ -18,6 +18,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
 from simulife.engine.simulation_loop import SimulationEngine
 
@@ -132,7 +133,10 @@ def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
         "simulation": describe_simulation(engine, living),
         "agents": [describe_agent(engine, agent) for agent in living],
         "day": describe_day(engine, living),
-        "events": [describe_event(event) for event in reversed(engine.world.events)],
+        # The next morning's events are already decided, but nobody has seen them yet.
+        "events": [
+            describe_event(event) for event in reversed(engine.world.events) if event.day < engine.world.current_day
+        ],
         "wellbeing": describe_wellbeing(engine, living),
         "milestones": describe_milestones(engine),
     }
@@ -157,11 +161,36 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
         "worldStats": {
             "groups": len([g for g in groups if g.get("status") != "disbanded"]),
             "activeConflicts": len(engine.conflict_system.active_conflicts),
-            "technologies": engine.technology_system.get_technology_summary()["discovered_technologies"],
+            "technologies": len(engine.civilisation.known),
             "culturalArtifacts": len(engine.cultural_artifact_system.artifacts),
         },
         "systemErrors": dict(engine.system_errors),
+        "civilisation": describe_civilisation(engine),
         "dialogue": {"model": engine.daily_life.model, "problem": engine.daily_life.model_problem},
+    }
+
+
+def shown_day(day: int) -> int:
+    """The engine counts from day 0, but people watch their first day as day 1."""
+    return day + 1
+
+
+def describe_civilisation(engine: SimulationEngine) -> Dict[str, Any]:
+    """What the people have found out so far, with when it happened in real history."""
+    civilisation = engine.civilisation
+    return {
+        "age": civilisation.age,
+        "homes": int(civilisation.homes),
+        "discoveries": [
+            {
+                **found,
+                "day": shown_day(found["day"]),
+                "title": DISCOVERIES[found["id"]].title,
+                "news": DISCOVERIES[found["id"]].news.format(name=found["by"]),
+                "history": DISCOVERIES[found["id"]].history,
+            }
+            for found in civilisation.known
+        ],
     }
 
 
@@ -206,7 +235,7 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
 def describe_event(event: Any) -> Dict[str, Any]:
     return {
         "id": event.event_id,
-        "day": event.day,
+        "day": shown_day(event.day),
         "type": event.event_type,
         "description": event.description,
         "agents": event.participants,

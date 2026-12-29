@@ -5,7 +5,7 @@ import { Chronicle } from './Chronicle';
 import { PersonPanel } from './PersonPanel';
 import { WorldCanvas } from './WorldCanvas';
 import {
-  ApiError, ControlAction, useAgents, useDay, useEvents, useMilestones, useSimulationControl, useSimulationState,
+  ApiError, ControlAction, useAgents, useDay, useEvents, useSimulationControl, useSimulationState,
   useSimulationWebSocket,
 } from '@/services/api';
 import { LiveDay, liveHour } from '@/world/schedule';
@@ -47,7 +47,6 @@ export const VillageView = () => {
   const agentsQuery = useAgents();
   const dayQuery = useDay();
   const eventsQuery = useEvents();
-  const milestonesQuery = useMilestones();
   const { mutate: control, isPending } = useSimulationControl();
   useSimulationWebSocket();
   useTicks();
@@ -58,9 +57,10 @@ export const VillageView = () => {
   const day = dayQuery.data;
 
   // Rebuilt only when people or their plans change, so polling does not disturb the scene.
+  const known = state?.civilisation.discoveries.map(({ id }) => id).join();
   const names = agents?.map((agent) => agent.name).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents) : null), [day, names]);
+  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents, new Set(known?.split(','))) : null), [day, names, known]);
   const hour = useCallback(
     () => (state && day ? liveHour(state, day.day, receivedAt) : 0),
     [state, day, receivedAt]
@@ -100,6 +100,7 @@ export const VillageView = () => {
     if (name) setChronicleOpen(false);
   };
 
+  const found = live.state.civilisation.discoveries.find((discovery) => discovery.day === day!.day);
   const talks = live.day.talks
     .map((talk) => ({ talk, line: LiveDay.lineAt(talk, now) }))
     .filter(({ line }) => line >= 0);
@@ -117,11 +118,20 @@ export const VillageView = () => {
         <p>
           {live.state.season}, {live.state.weather}
         </p>
+        <p className="age">{live.state.civilisation.age}</p>
         {error && <p className="failure">Connection lost. Trying again…</p>}
         {live.state.dialogue.problem && (
           <p className="failure">{live.state.dialogue.problem} People use simple lines today.</p>
         )}
       </div>
+
+      {found && (
+        <section className="panel discovery" aria-label="Discovery">
+          <h2>{found.title}</h2>
+          <p>{found.news}.</p>
+          <p className="quiet">In our own history: {found.history}</p>
+        </section>
+      )}
 
       {heard && (
         <section className="panel talk" aria-label="Conversation" aria-live="off">
@@ -143,7 +153,6 @@ export const VillageView = () => {
         <Chronicle
           state={live.state}
           events={eventsQuery.data?.events ?? []}
-          milestones={milestonesQuery.data?.milestones ?? []}
           onClose={() => setChronicleOpen(false)}
         />
       ) : person ? (

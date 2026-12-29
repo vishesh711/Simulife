@@ -66,7 +66,7 @@ export class LiveDay {
   readonly talks: Talk[];
   private readonly tracks = new Map<string, Stretch[]>();
 
-  constructor(readonly day: Day, agents: Agent[]) {
+  constructor(readonly day: Day, agents: Agent[], private readonly knows: ReadonlySet<string> = new Set()) {
     this.talks = day.conversations.map((talk) => ({ ...talk, from: talk.start }));
     agents.forEach((agent, index) => this.tracks.set(agent.name, this.plan(agent, index, agents.length)));
   }
@@ -170,7 +170,7 @@ export class LiveDay {
       }
       const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start);
       const position = sameWork.indexOf(activity);
-      const spots = WORK_SPOTS[activity.kind] ?? [restingSeat(index)];
+      const spots = (activity.kind === 'study' && !this.knows.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(index)];
       // Once every chair at the table is taken, people read in front of their home.
       const seat = activity.kind === 'study' && position >= spots.length ? restingSeat(index) : standApart(spots, position);
       go(seat, latest, `${name} is on the way`, activity.kind);

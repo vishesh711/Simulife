@@ -18,14 +18,14 @@ MAX_TOKENS = 4000
 MAX_LINES = 10
 MAX_LINE_LENGTH = 200
 
-INSTRUCTIONS = """You write the dialogue for a living simulation of a small village before the age of machines.
+INSTRUCTIONS = """You write the dialogue for a living simulation of early humans who build their own civilisation.
 Below are the villagers and today's talks, in the order they happen. Write what people say in each talk.
 
 - Speak like real people: plain, short sentences, sometimes unfinished, funny, stubborn or evasive. No speeches.
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
 - Build on what they remember of each other. Do not repeat an earlier talk.
-- People know only what has already happened at that hour, and nothing about our time.
+- People know only what has already happened at that hour, and nothing about our time. No word or comparison from a later age.
 - Use only the villagers and facts given. Do not invent deaths, births, disasters or new people.
 - A talk between two people has 5 to 7 lines. A talk by the fire has 7 to 10, and most of those present speak.
 - Every line has at most 22 words. Only spoken words, no stage directions.
@@ -46,10 +46,10 @@ class WrittenTalk:
 
 
 def write_day(
-    provider: LLMProvider, world: Any, people: List[Any], activities: List[Any], talks: List[Any]
+    provider: LLMProvider, world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str = ""
 ) -> Dict[str, WrittenTalk]:
     """The day's talks by conversation id. Talks the model got wrong are left out. Raises ModelError if all are."""
-    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks)}"
+    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life)}"
     answer = parse_json(provider.generate_response(prompt, max_tokens=MAX_TOKENS, temperature=None))
     written = {}
     rows = answer.get("talks")
@@ -65,9 +65,13 @@ def write_day(
     return written
 
 
-def describe_day(world: Any, people: List[Any], activities: List[Any], talks: List[Any]) -> str:
+def describe_day(
+    world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str = ""
+) -> str:
     recent = [event.description for event in world.events if event.day >= world.current_day - 3][-3:]
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
+    if way_of_life:
+        parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
     parts.append("\nVILLAGERS")
     parts += [describe_person(agent, activities) for agent in people]

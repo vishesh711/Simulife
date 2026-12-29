@@ -11,8 +11,8 @@
     "agreeableness": 0.8,
     "neuroticism": 0.3
   },
-  "goals": ["learn magic", "protect village", "discover ancient knowledge"],
-  "current_goal": "learn magic",
+  "goals": ["understand why things happen", "protect everyone", "discover what plants can do"],
+  "current_goal": "understand why things happen",
   "emotion": "hopeful",
   "emotion_intensity": 0.7,
   "relationships": {
@@ -28,7 +28,7 @@
   "health": 0.9,
   "energy": 0.8,
   "skills": {
-    "magic_theory": 0.6,
+    "observation": 0.6,
     "herbalism": 0.4,
     "diplomacy": 0.5,
     "research": 0.7
@@ -36,7 +36,7 @@
   "beliefs": {
     "knowledge_is_power": 0.9,
     "help_others": 0.8,
-    "magic_is_natural": 0.7
+    "everything_has_a_reason": 0.7
   },
   "values": ["knowledge", "compassion", "progress", "family"],
   "reputation": 0.7,

@@ -115,8 +115,8 @@ class AdvancedEventSystem:
         # Discovery Events
         templates["ancient_artifact"] = EventTemplate(
             event_type=EventType.DISCOVERY,
-            name="Ancient Artifact",
-            description_template="{discoverer} finds a mysterious artifact while exploring {location}",
+            name="Huge Old Bones",
+            description_template="{discoverer} finds the bones of a huge animal nobody has ever seen, near the {location}",
             conditions={"has_explorers": True, "location": ["forest", "mountains"]},
             effects={
                 "world_mystery": +1,

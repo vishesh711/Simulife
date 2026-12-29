@@ -32,10 +32,28 @@ export interface SimulationState {
     technologies: number;
     culturalArtifacts: number;
   };
+  civilisation: {
+    /** Such as "Age of farmers" */
+    age: string;
+    /** How many huts have replaced tents */
+    homes: number;
+    discoveries: Discovery[];
+  };
   /** Failures so far, by engine system */
   systemErrors: Record<string, number>;
   /** The language model that writes the talks, or null if they are composed; and why it failed today, if it did */
   dialogue: { model: string | null; problem: string | null };
+}
+
+export interface Discovery {
+  id: string;
+  title: string;
+  day: number;
+  by: string;
+  /** What happened, in one sentence */
+  news: string;
+  /** When and where people found this out in real history */
+  history: string;
 }
 
 /** Levels such as health, energy, skills and personality run from 0 to 100. */
@@ -107,14 +125,6 @@ export interface Wellbeing {
   agentsWithPurpose: number;
 }
 
-export interface Milestone {
-  id: string;
-  title: string;
-  phase: string;
-  description: string | null;
-  achievedDay: number | null;
-}
-
 export type ControlAction = 'start' | 'pause' | 'step' | `day-length/${number}`;
 
 /** The server answered, but refused the request and said why. */
@@ -147,7 +157,6 @@ export const useAgents = () => useLiveQuery<{ agents: Agent[] }>('agents', '/api
 export const useDay = () => useLiveQuery<Day>('day', '/api/day');
 export const useEvents = () => useLiveQuery<{ events: SimulationEvent[] }>('events', '/api/events?limit=30');
 export const useWellbeing = () => useLiveQuery<Wellbeing>('wellbeing', '/api/wellbeing');
-export const useMilestones = () => useLiveQuery<{ milestones: Milestone[] }>('milestones', '/api/milestones');
 
 export const useSimulationControl = () => {
   const queryClient = useQueryClient();

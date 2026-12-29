@@ -11,8 +11,8 @@
     "agreeableness": 0.3,
     "neuroticism": 0.6
   },
-  "goals": ["gain political power", "prove superiority", "control resources"],
-  "current_goal": "gain political power",
+  "goals": ["lead the band", "be better than anyone", "control the stores"],
+  "current_goal": "lead the band",
   "emotion": "confident",
   "emotion_intensity": 0.8,
   "relationships": {
@@ -29,10 +29,10 @@
   "health": 0.9,
   "energy": 0.9,
   "skills": {
-    "politics": 0.8,
+    "leadership": 0.8,
     "persuasion": 0.9,
     "strategy": 0.7,
-    "magic_theory": 0.5
+    "observation": 0.5
   },
   "beliefs": {
     "power_brings_order": 0.8,
