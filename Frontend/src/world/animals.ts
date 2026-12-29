@@ -122,8 +122,8 @@ class Creature extends THREE.Group {
         // Rears up, higher than any person.
         goal.pitch = -1.02 + 0.06 * Math.sin(time * 1.7);
         goal.drop = -0.16;
-        goal.neck = 0.55;
-        goal.head = 0.35;
+        goal.neck = 0.42;
+        goal.head = 0.12;
         goal.jaw = 0.5 * growl + 0.12;
       } else if (kind === 'boar') {
         goal.neck = 0.35 + 0.12 * Math.sin(time * 5.1);
@@ -187,7 +187,7 @@ class Creature extends THREE.Group {
       if (doing === 'dead' || (limb.front && pose.pitch < -0.35)) {
         // In the air, or limp on the ground.
         const paddle = doing === 'dead' ? 0 : 0.35 * Math.sin(time * 5 + index * 1.7);
-        const [upper, lower] = limb.front ? [-0.5 - paddle, -0.5 + paddle * 0.6] : [-0.25, 0.3];
+        const [upper, lower] = limb.front ? [(doing === 'dead' ? -0.5 : 0.4) - paddle, -0.55 + paddle * 0.6] : [-0.25, 0.3];
         this.ease(limb.upper, upper * (doing === 'dead' ? 0.6 : 1), ease);
         this.ease(limb.lower, lower, ease);
         this.ease(limb.ankle, 0.25, ease);

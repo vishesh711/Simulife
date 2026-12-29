@@ -191,8 +191,10 @@ export const nightVisit = (encounter: Encounter, progress: number): BeastMoment[
     const shift = { x: index * 1.4, z: (index % 2) * 1.6 };
     const t = smoothstep(0, 0.4, progress) - smoothstep(0.6, 1, progress);
     const spot = { x: lerp(from.x, goal.x, t) + shift.x, z: lerp(from.z, goal.z, t) + shift.z };
-    const doing: BeastDoing = t > 0.98 ? 'threaten' : encounter.ending === 'driven off' && progress > 0.6 ? 'run' : 'walk';
-    return { ...facing(spot, progress < 0.5 ? goal : from), id: `${encounter.id}:${index}`, species: encounter.animal, doing, walked: distance(from, goal) * (progress < 0.5 ? t : 2 - t), size: 1 };
+    const there = t > 0.98;
+    // With nobody awake, it eats in peace.
+    const doing: BeastDoing = there ? (encounter.people.length ? 'threaten' : 'graze') : encounter.ending === 'driven off' && progress > 0.6 ? 'run' : 'walk';
+    return { ...facing(spot, there ? nightWatch(encounter) : progress < 0.5 ? goal : from), id: `${encounter.id}:${index}`, species: encounter.animal, doing, walked: distance(from, goal) * (progress < 0.5 ? t : 2 - t), size: 1 };
   });
 };
 

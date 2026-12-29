@@ -257,7 +257,11 @@ export class World {
     if (!this.villages[this.stage]) this.fireLight.intensity = 0;
     const watcher = [...moments].find(([, { tool }]) => tool === 'torch');
     this.torchLight.intensity = watcher ? 13 + 2 * Math.sin(time * 13) + 1 * Math.sin(time * 23) : 0;
-    if (watcher) this.torchLight.position.copy(this.villagers.get(watcher[0])!.position).add(new THREE.Vector3(0, 2.2, 0));
+    if (watcher) {
+      // A little away from the hand, which would burn white otherwise.
+      const { position, rotation } = this.villagers.get(watcher[0])!;
+      this.torchLight.position.set(position.x + 0.9 * Math.sin(rotation.y), position.y + 2.5, position.z + 0.9 * Math.cos(rotation.y));
+    }
     if (Math.abs(hour - this.reflectedHour) > 0.35) this.reflect(hour);
     // Shadows move slowly enough to redraw them every other frame.
     this.renderer.shadowMap.needsUpdate = this.frames++ % 2 === 0;
