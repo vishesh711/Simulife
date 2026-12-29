@@ -1,0 +1,239 @@
+/** Where everything is. Units are metres, +x is east and +z is south. */
+
+import { clamp, fractal, ridges, smoothstep } from './noise';
+
+export interface Point {
+  x: number;
+  z: number;
+}
+
+/** A place to stand or sit. `heading` 0 looks south, growing towards the east. */
+export interface Spot extends Point {
+  heading: number;
+}
+
+export type Place = 'village_center' | 'river' | 'forest' | 'fields' | 'mountains';
+
+export const headingTo = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from.z);
+export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+const facing = (x: number, z: number, targetX: number, targetZ: number): Spot => ({
+  x,
+  z,
+  heading: headingTo({ x, z }, { x: targetX, z: targetZ }),
+});
+
+export const FIRE: Point = { x: 0, z: 0 };
+export const WELL: Point = { x: -6.5, z: -6.5 };
+export const BENCH: Point = { x: -8, z: 4.5 };
+export const TABLE: Point = { x: 7.5, z: 4.8 };
+export const STUMP: Point = { x: 21, z: -15 };
+
+/** Homes stand in a ring around the fire, leaving room for the paths out. */
+export const HUTS = [-26, 27, -56, 84, 146, -126].map((degrees, index) => {
+  const angle = (degrees * Math.PI) / 180;
+  const reach = 15 + (index % 3) * 0.7;
+  const x = Math.sin(angle) * reach;
+  const z = -Math.cos(angle) * reach;
+  return { x, z, heading: headingTo({ x, z }, FIRE), radius: 2.5 + (index % 2) * 0.35 };
+});
+
+export const FIELD = { x: 28, z: 16, width: 17, depth: 13 };
+
+const RIVER_HALF_WIDTH = 5.5;
+export const WATER_LEVEL = -0.75;
+/** From the middle of the river to dry feet */
+export const SHORE = 7.35;
+export const riverX = (z: number) => -36 + 5 * Math.sin(z * 0.035) + 24 * Math.sin(z * 0.006);
+
+/** The paths leading out of the village, from its edge to each place. */
+export const PATHS: Record<Exclude<Place, 'village_center'>, [Point, Point]> = {
+  river: [{ x: -10, z: 0.5 }, { x: -25, z: 2 }],
+  forest: [{ x: 9, z: -6 }, { x: 19, z: -13 }],
+  fields: [{ x: 9.5, z: 4 }, { x: 18, z: 11 }],
+  mountains: [{ x: 0.5, z: -9.5 }, { x: 1, z: -31 }],
+};
+
+const nearSegment = (x: number, z: number, [a, b]: [Point, Point]) => {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const along = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz));
+  return Math.hypot(x - a.x - dx * along, z - a.z - dz * along);
+};
+
+export const heightAt = (x: number, z: number) => {
+  const reach = Math.hypot(x, z);
+  const north = -z / Math.max(reach, 1);
+  const fromRiver = Math.abs(x - riverX(z));
+
+  let height = (fractal(x * 0.045, z * 0.045, 3) - 0.5) * 1.3 * smoothstep(9, 30, reach);
+  height += smoothstep(24, 80, -z) * 5 * smoothstep(8, 30, fromRiver);
+  const rise = smoothstep(85, 420, reach) * (0.22 + 0.78 * smoothstep(-0.35, 0.8, north));
+  height += rise * smoothstep(12, 110, fromRiver) * (ridges(x * 0.0052, z * 0.0052, 6) * 190 + 12);
+
+  const bank = smoothstep(RIVER_HALF_WIDTH - 2.5, RIVER_HALF_WIDTH + 4, fromRiver);
+  return bank * height + (1 - bank) * -2.2;
+};
+
+/** How worn the ground is: 1 is bare earth, 0 untouched grass. */
+export const bareGround = (x: number, z: number) => {
+  const ragged = (fractal(x * 0.55, z * 0.55, 3) - 0.5) * 3.2;
+  let bare = 1 - smoothstep(4.5, 7.5, Math.hypot(x, z) + ragged);
+  for (const path of [...Object.values(PATHS), [FIRE, PATHS.mountains[0]] as [Point, Point]]) {
+    bare = Math.max(bare, 0.9 * (1 - smoothstep(0.5, 1.7, nearSegment(x, z, path) + ragged * 0.35)));
+  }
+  for (const hut of HUTS) {
+    const path = 1 - smoothstep(0.4, 1.5, nearSegment(x, z, [hut, FIRE]) + ragged * 0.35);
+    bare = Math.max(bare, 0.85 * path, 1 - smoothstep(0, 1.4, distance({ x, z }, hut) - hut.radius + ragged * 0.3));
+  }
+  for (const spot of [BENCH, TABLE, WELL]) {
+    bare = Math.max(bare, 0.8 * (1 - smoothstep(1, 2.6, distance({ x, z }, spot) + ragged * 0.4)));
+  }
+  bare = Math.max(bare, 0.75 * (1 - smoothstep(1.5, 5, distance({ x, z }, STUMP) + ragged)));
+  bare = Math.max(bare, 0.9 * (1 - smoothstep(SHORE + 0.2, SHORE + 2.2, Math.abs(x - riverX(z)) + ragged * 0.4)));
+  return Math.max(bare, inField(x, z, ragged * 0.2) ? 1 : 0);
+};
+
+export const inField = (x: number, z: number, margin = 0) =>
+  Math.abs(x - FIELD.x) < FIELD.width / 2 + margin && Math.abs(z - FIELD.z) < FIELD.depth / 2 + margin;
+
+export const SEAT_HEIGHT = 0.44;
+const SEATS = 8;
+export const fireSeat = (index: number): Spot => {
+  const row = Math.floor(index / SEATS);
+  const angle = ((index % SEATS) + row / 2 + 0.5) * ((2 * Math.PI) / SEATS);
+  const reach = 2.7 + row * 1.7;
+  return facing(Math.sin(angle) * reach, Math.cos(angle) * reach, 0, 0);
+};
+export const FIRE_SEATS = Array.from({ length: SEATS }, (_, index) => fireSeat(index));
+
+export const doorOf = (person: number): Spot => {
+  const hut = HUTS[person % HUTS.length];
+  const neighbour = Math.floor(person / HUTS.length);
+  const reach = hut.radius + 1.3 + neighbour * 0.9;
+  return { x: hut.x + Math.sin(hut.heading) * reach, z: hut.z + Math.cos(hut.heading) * reach, heading: hut.heading };
+};
+export const insideHut = (person: number): Spot => ({ ...HUTS[person % HUTS.length] });
+
+/** A bench beside each hut's door. */
+export const restingSeat = (person: number): Spot => {
+  const hut = HUTS[person % HUTS.length];
+  const side = Math.floor(person / HUTS.length) % 2 ? -1 : 1;
+  const angle = hut.heading + side * 0.75;
+  const reach = hut.radius + 0.45;
+  return { x: hut.x + Math.sin(angle) * reach, z: hut.z + Math.cos(angle) * reach, heading: angle };
+};
+
+const atBank = (z: number): Spot => ({ x: riverX(z) + SHORE, z, heading: -Math.PI / 2 });
+
+/** The spots each kind of work is done at. People doing the same work take different ones. */
+export const WORK_SPOTS: Record<string, Spot[]> = {
+  water: [atBank(3), atBank(5.5), atBank(0.5)],
+  fish: [atBank(-6), atBank(10), atBank(-9), atBank(13)],
+  forage: [facing(25, -20, 27, -21), facing(29, -17, 30, -15), facing(23, -24, 22, -26), facing(31, -22, 33, -22)],
+  herbs: [facing(18, -22, 17, -24), facing(27, -27, 28, -29), facing(15, -27, 14, -28), facing(33, -18, 35, -18)],
+  wood: [facing(STUMP.x - 0.95, STUMP.z + 0.3, STUMP.x, STUMP.z), facing(26, -12.5, 27.2, -12.5)],
+  farm: [facing(23.5, 12.8, 25, 12.8), facing(29, 15.4, 31, 15.4), facing(25, 18, 27, 18), facing(33, 20.6, 31, 20.6)],
+  build: [HUTS[2], HUTS[3], HUTS[1]].map((hut) => {
+    const angle = hut.heading - 0.95;
+    const x = hut.x + Math.sin(angle) * (hut.radius + 0.55);
+    const z = hut.z + Math.cos(angle) * (hut.radius + 0.55);
+    return facing(x, z, hut.x, hut.z);
+  }),
+  craft: [facing(BENCH.x + 0.1, BENCH.z - 0.85, BENCH.x, BENCH.z), facing(BENCH.x, BENCH.z + 0.85, BENCH.x, BENCH.z)],
+  explore: [facing(2, -36, 6, -80), facing(9, -44, 30, -90), facing(-6, -42, -40, -90), facing(3, -52, 0, -120)],
+  study: [facing(TABLE.x, TABLE.z - 0.75, TABLE.x, TABLE.z), facing(TABLE.x, TABLE.z + 0.75, TABLE.x, TABLE.z), facing(TABLE.x - 1.05, TABLE.z, TABLE.x, TABLE.z), facing(TABLE.x + 1.05, TABLE.z, TABLE.x, TABLE.z)],
+  guard: [facing(4, 12.5, 6, 40), facing(-13, 6, -40, 14), facing(12.5, -9, 40, -30), facing(-4, -13, -10, -40)],
+};
+
+/** Work that takes people from spot to spot instead of keeping them at one. */
+export const ROAMING = new Set(['forage', 'herbs', 'farm', 'explore', 'guard']);
+
+const MEETING_POINTS: Record<Place, Point[]> = {
+  village_center: [{ x: 4.6, z: -2.6 }, { x: -4.8, z: 3.4 }, { x: 2.4, z: 6.4 }, { x: -3.2, z: -5.6 }],
+  river: [{ x: -26.5, z: 3.5 }, { x: -26, z: -3 }],
+  forest: [{ x: 22, z: -19 }, { x: 28.5, z: -13 }],
+  fields: [{ x: 18.2, z: 13 }, { x: 18.2, z: 17 }],
+  mountains: [{ x: 1.5, z: -33 }, { x: -3, z: -36 }],
+};
+
+/** Where one of `count` people stands in a talk, everyone facing the middle. */
+export const talkSpot = (place: Place, meeting: number, index: number, count: number): Spot => {
+  const points = MEETING_POINTS[place] ?? MEETING_POINTS.village_center;
+  const middle = points[meeting % points.length];
+  const angle = 0.6 + meeting + (index / count) * 2 * Math.PI;
+  const reach = 0.62 + count * 0.06;
+  return facing(middle.x + Math.sin(angle) * reach, middle.z + Math.cos(angle) * reach, middle.x, middle.z);
+};
+
+const OBSTACLES: (Point & { radius: number })[] = [
+  { ...FIRE, radius: 3.5 },
+  { ...WELL, radius: 1.7 },
+  { ...BENCH, radius: 1.5 },
+  { ...TABLE, radius: 1.4 },
+  { ...STUMP, radius: 1.1 },
+  ...HUTS.map((hut) => ({ x: hut.x, z: hut.z, radius: hut.radius + 0.9 })),
+];
+
+/** From a seat or workplace right at an obstacle, the nearest open ground beside it. */
+const openGround = (point: Point): Point[] =>
+  OBSTACLES.flatMap((obstacle) => {
+    const away = distance(point, obstacle);
+    if (away >= obstacle.radius || away < 0.1) return [];
+    const scale = (obstacle.radius + 0.05) / away;
+    return [{ x: obstacle.x + (point.x - obstacle.x) * scale, z: obstacle.z + (point.z - obstacle.z) * scale }];
+  }).slice(0, 1);
+
+/** Steps around whatever stands between two points. */
+const walkAround = (from: Point, to: Point, depth = 0): Point[] => {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dz);
+  if (depth > 4 || length < 0.5) return [];
+  for (const obstacle of OBSTACLES) {
+    // Going into a home, or stepping up to a seat.
+    if (distance(from, obstacle) < obstacle.radius || distance(to, obstacle) < obstacle.radius) continue;
+    const along = ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / length;
+    if (along <= 0 || along >= length) continue;
+    const aside = ((obstacle.x - from.x) * dz - (obstacle.z - from.z) * dx) / length;
+    if (Math.abs(aside) >= obstacle.radius) continue;
+    const side = aside > 0 ? -1 : 1;
+    const detour = {
+      x: obstacle.x + ((side * dz) / length) * (obstacle.radius + 0.25),
+      z: obstacle.z - ((side * dx) / length) * (obstacle.radius + 0.25),
+    };
+    return [...walkAround(from, detour, depth + 1), detour, ...walkAround(detour, to, depth + 1)];
+  }
+  return [];
+};
+
+const placeOf = ({ x, z }: Point): Place => {
+  if (x < -20) return 'river';
+  if (z < -28 && x < 13) return 'mountains';
+  if (x > 14 && z < -9) return 'forest';
+  if (x > 17 && z > 6) return 'fields';
+  return 'village_center';
+};
+
+/** The way from one point to another, along the paths and around obstacles. */
+export const route = (from: Point, to: Point): Point[] => {
+  const start = placeOf(from);
+  const end = placeOf(to);
+  const stops: Point[] = [from, ...openGround(from)];
+  if (start !== end) {
+    if (start !== 'village_center') stops.push(PATHS[start][1], PATHS[start][0]);
+    if (end !== 'village_center') stops.push(PATHS[end][0], PATHS[end][1]);
+  }
+  stops.push(...openGround(to), to);
+  let way = stops.flatMap((stop, i) => (i === 0 ? [stop] : [...walkAround(stops[i - 1], stop), stop]));
+  for (let pass = 0; pass < 3; pass++) way = roundCorners(way);
+  return way;
+};
+
+const roundCorners = (points: Point[]) => {
+  if (points.length < 3) return points;
+  const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+  const inner = points
+    .slice(1, -1)
+    .flatMap((corner, i) => [mix(points[i], corner, 0.75), mix(corner, points[i + 2], 0.25)]);
+  return [points[0], ...inner, points[points.length - 1]];
+};

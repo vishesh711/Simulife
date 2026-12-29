@@ -161,14 +161,14 @@ class MortalitySystem:
     def _initialize_mortality_rates(self) -> Dict[LifeStage, float]:
         """Initialize base mortality rates for different life stages (per day)."""
         return {
-            LifeStage.INFANT: 0.001,      # High infant mortality
-            LifeStage.CHILD: 0.0001,      # Very low child mortality
-            LifeStage.ADOLESCENT: 0.0002, # Low adolescent mortality
-            LifeStage.YOUNG_ADULT: 0.0003, # Low young adult mortality
-            LifeStage.ADULT: 0.0005,      # Moderate adult mortality
-            LifeStage.MIDDLE_AGED: 0.001, # Increasing mortality
-            LifeStage.ELDER: 0.003,       # Higher elder mortality
-            LifeStage.ANCIENT: 0.008      # High ancient mortality
+            LifeStage.INFANT: 0.0002,      # High infant mortality
+            LifeStage.CHILD: 0.00002,      # Very low child mortality
+            LifeStage.ADOLESCENT: 0.00002, # Low adolescent mortality
+            LifeStage.YOUNG_ADULT: 0.00003, # Low young adult mortality
+            LifeStage.ADULT: 0.00005,      # Moderate adult mortality
+            LifeStage.MIDDLE_AGED: 0.0001, # Increasing mortality
+            LifeStage.ELDER: 0.0003,       # Higher elder mortality
+            LifeStage.ANCIENT: 0.0008      # High ancient mortality
         }
     
     def _initialize_aging_progression(self) -> Dict[str, Dict[str, Any]]:
@@ -245,9 +245,9 @@ class MortalitySystem:
         aging_effect = self.aging_effects[life_stage]
         effects_applied = []
         
-        # Health effects
+        # Health effects (health and skill rates are per year, this runs every day)
         if aging_effect.health_impact > 0:
-            health_decline = aging_effect.health_impact * random.uniform(0.5, 1.5)
+            health_decline = aging_effect.health_impact / 365 * random.uniform(0.5, 1.5)
             agent.health = max(0.0, agent.health - health_decline)
             if health_decline > 0.01:  # Significant decline
                 effects_applied.append(f"health decline (-{health_decline:.3f})")
@@ -263,7 +263,7 @@ class MortalitySystem:
         if aging_effect.skill_decay_rate > 0 and hasattr(agent, 'skills'):
             for skill_name, skill_value in agent.skills.items():
                 if isinstance(skill_value, float):
-                    decay = aging_effect.skill_decay_rate * random.uniform(0.5, 1.5)
+                    decay = aging_effect.skill_decay_rate / 365 * random.uniform(0.5, 1.5)
                     agent.skills[skill_name] = max(0.0, skill_value - decay)
                     if decay > 0.002:
                         effects_applied.append(f"{skill_name} skill decay")

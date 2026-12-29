@@ -65,21 +65,67 @@ def test_agents_and_events_come_from_the_engine(serve):
     milestones = client.get("/api/milestones").json()["milestones"]
     reached = {m.name for m in runner.engine.phase_detector.milestone_tracker.completed_milestones}
     assert reached and {m["id"] for m in milestones if m["achievedDay"] is not None} == reached
-    assert client.get("/api/wellbeing").json()["averageHealth"] < 100
+    assert client.get("/api/wellbeing").json()["averageHealth"] == round(
+        100 * sum(agent.health for agent in runner.engine.agents) / 5
+    )
 
 
 def test_start_runs_days_until_paused(serve):
     client, runner = serve(api_server.create_engine)
-    assert client.post("/api/control/speed/10").json()["speed"] == 10
+    runner.day_seconds = 0.2
     client.post("/api/control/start")
     wait_for(lambda: runner.snapshot["simulation"]["day"] >= 3)
-    assert client.post("/api/control/step").status_code == 409
 
     client.post("/api/control/pause")
     time.sleep(0.3)  # let a day already in progress finish
-    day = client.get("/api/simulation").json()["day"]
+    before = client.get("/api/simulation").json()
     time.sleep(0.4)
-    assert client.get("/api/simulation").json()["day"] == day
+    assert client.get("/api/simulation").json() == before
+
+
+def test_clock_plays_the_day_before_the_next_one(serve):
+    client, runner = serve(api_server.create_engine)
+    assert client.post("/api/control/day-length/1").json()["daySeconds"] == api_server.MIN_DAY_SECONDS
+    client.post("/api/control/start")
+    wait_for(lambda: runner.day_progress > 0.01)
+    state = client.get("/api/simulation").json()
+    assert state["day"] == 1 and 0 < state["dayProgress"] < 1
+
+    client.post("/api/control/step")
+    state = client.get("/api/simulation").json()
+    assert state["day"] == 2 and state["dayProgress"] < 0.01
+
+
+def test_next_day_is_computed_while_today_plays(serve):
+    client, runner = serve(api_server.create_engine)
+    client.post("/api/control/step")
+    client.post("/api/control/start")
+    wait_for(lambda: runner._next_day and runner._next_day.done())
+    today = client.get("/api/day").json()
+    assert (today["day"], runner.engine.world.current_day) == (1, 2)
+    client.post("/api/control/step")
+    assert client.get("/api/day").json()["day"] == 2
+
+
+def test_failed_day_pauses_and_can_be_tried_again(serve):
+    client, runner = serve(api_server.create_engine)
+    run_day, runner.engine.run_day = runner.engine.run_day, lambda verbose: 1 / 0
+    client.post("/api/control/start")
+    wait_for(lambda: not runner.is_running)
+    runner.engine.run_day = run_day
+    assert client.post("/api/control/step").json()["day"] == 1
+
+
+def test_day_shows_what_the_engine_played_out(serve):
+    client, runner = serve(api_server.create_engine)
+    assert client.get("/api/day").json() == {"day": 0, "activities": [], "conversations": []}
+    client.post("/api/control/step")
+    day = client.get("/api/day").json()
+    assert day["day"] == 1
+    assert day["activities"] == runner.engine.daily_life.to_dict()["activities"]
+    assert {line["speaker"] for talk in day["conversations"] for line in talk["lines"]} <= {
+        agent.name for agent in runner.engine.agents
+    }
 
 
 def test_websocket_announces_new_days(serve):

@@ -12,6 +12,7 @@ from typing import Dict, List, Any, Optional, Tuple
 from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
+from .daily_life import DailyLife
 from .advanced_events import AdvancedEventSystem
 from .cultural_system import CulturalSystem
 from .resource_system import ResourceSystem
@@ -73,6 +74,7 @@ class SimulationEngine:
         self.family_manager = FamilyManager()
         
         # Initialize advanced event system
+        self.daily_life = DailyLife()
         self.event_system = AdvancedEventSystem()
         
         # Initialize Phase 3 completion systems
@@ -249,10 +251,13 @@ class SimulationEngine:
 
             # Step 2: Process agent actions and interactions
             try:
-                interactions = self._generate_interactions()
+                for agent in self.agents:
+                    self.resource_system.initialize_agent_resources(agent)
+                interactions = self.daily_life.live_day(self.world, self.agents)
+                self._process_debates(interactions)
                 day_summary["interactions"] = interactions
             except Exception as e:
-                self._report_error("interactions", e)
+                self._report_error("daily life", e)
                 interactions = []
                 day_summary["interactions"] = []
 
@@ -385,8 +390,7 @@ class SimulationEngine:
                 
                 # Calculate population and resource pressures
                 population_metrics = self.population_dynamics_system.calculate_population_metrics(alive_agents)
-                resource_pressure = self.population_dynamics_system.calculate_resource_pressure(
-                    self.world.resources, len(alive_agents))
+                resource_pressure = self.population_dynamics_system.calculate_resource_pressure(alive_agents)
                 
                 # Apply population pressure effects
                 pressure_events = self.population_dynamics_system.apply_population_pressure_effects(
@@ -647,6 +651,12 @@ class SimulationEngine:
             except Exception as e:
                 self._report_error("world advancement", e)
 
+            try:
+                for agent in self.agents:
+                    agent.memory.save_memories()
+            except Exception as e:
+                self._report_error("saving memories", e)
+
             # Step 14: Update statistics
             try:
                 self.stats["days_simulated"] += 1
@@ -687,121 +697,22 @@ class SimulationEngine:
             traceback.print_exc()
             return day_summary
 
-    def _generate_interactions(self) -> List[Dict[str, Any]]:
-        """Generate interactions between agents for this day."""
-        interactions = []
-        
-        # Group agents by location for proximity-based interactions
-        location_groups = {}
-        for agent in self.agents:
-            if agent.is_alive:
-                loc = agent.location
-                if loc not in location_groups:
-                    location_groups[loc] = []
-                location_groups[loc].append(agent)
-        
-        # Generate interactions within each location
-        for location, agents_here in location_groups.items():
-            if len(agents_here) < 2:
+    def _process_debates(self, interactions: List[Dict[str, Any]]) -> None:
+        """A tense talk sometimes grows into a conflict that the others notice."""
+        for talk in interactions:
+            if talk["type"] != "debate" or random.random() > 0.1:
                 continue
-            
-            # Determine number of interactions for this location
-            num_interactions = min(
-                len(agents_here) // 2,
-                self.interactions_per_day
-            )
-            
-            for _ in range(num_interactions):
-                # Randomly select agents for interaction
-                if len(agents_here) >= 2:
-                    participants = random.sample(agents_here, min(2, len(agents_here)))
-                    
-                    if len(participants) == 2:
-                        agent1, agent2 = participants
-                        
-                        # Determine interaction type based on relationship and personalities
-                        interaction_type = self._determine_interaction_type(agent1, agent2)
-                        
-                        # Execute interaction
-                        interaction_result = agent1.interact_with(agent2, interaction_type)
-                        
-                        # Also update the other agent's memory
-                        reverse_interaction = f"{agent2.name} {interaction_type} with {agent1.name}"
-                        agent2.memory.store_memory(
-                            reverse_interaction,
-                            importance=0.4,
-                            emotion=agent2.emotion,
-                            memory_type="relationship"
-                        )
-                        
-                        interactions.append({
-                            "participants": [agent1.name, agent2.name],
-                            "type": interaction_type,
-                            "description": interaction_result,
-                            "location": location
-                        })
-                        
-                        # Chance for relationship changes or conflicts
-                        if random.random() < 0.1:  # 10% chance for significant event
-                            self._process_relationship_event(agent1, agent2, interaction_type)
-        
-        return interactions
-
-    def _determine_interaction_type(self, agent1: BaseAgent, agent2: BaseAgent) -> str:
-        """Determine the type of interaction between two agents."""
-        relationship = agent1.relationships.get(agent2.name, "stranger")
-        
-        # Weight interaction types based on relationship and personality
-        interaction_weights = {
-            "conversation": 0.5,
-            "collaboration": 0.2,
-            "help": 0.2,
-            "debate": 0.1
-        }
-        
-        # Modify weights based on relationship
-        if relationship == "friend":
-            interaction_weights["collaboration"] += 0.3
-            interaction_weights["help"] += 0.2
-        elif relationship == "rival":
-            interaction_weights["debate"] += 0.4
-            interaction_weights["conversation"] -= 0.2
-        elif relationship == "family":
-            interaction_weights["help"] += 0.3
-            interaction_weights["conversation"] += 0.2
-        
-        # Modify based on personality traits
-        if "kind" in agent1.traits:
-            interaction_weights["help"] += 0.2
-        if "ambitious" in agent1.traits:
-            interaction_weights["collaboration"] += 0.2
-        
-        # Choose interaction type
-        interactions = list(interaction_weights.keys())
-        weights = list(interaction_weights.values())
-        
-        return random.choices(interactions, weights=weights)[0]
-
-    def _process_relationship_event(self, agent1: BaseAgent, agent2: BaseAgent, 
-                                  interaction_type: str) -> None:
-        """Process significant relationship events that might affect the world."""
-        relationship = agent1.relationships.get(agent2.name, "stranger")
-        
-        if interaction_type == "debate" and relationship == "rival":
-            # Potential for conflict or faction formation
-            event_desc = f"{agent1.name} and {agent2.name} had a heated debate that drew attention"
-            
-            event = self.world.add_agent_event(
-                agent_names=[agent1.name, agent2.name],
+            first, second = talk["participants"]
+            event_desc = f"{first} and {second} had a heated debate that drew attention"
+            self.world.add_agent_event(
+                agent_names=[first, second],
                 event_type="conflict",
                 description=event_desc,
-                location=agent1.location,
+                location=talk["location"],
                 importance=0.6
             )
-            
-            # Other agents observe this conflict
             for agent in self.agents:
-                if agent.name not in [agent1.name, agent2.name] and agent.location == agent1.location:
+                if agent.is_alive and agent.name not in talk["participants"]:
                     agent.observe_event(event_desc, importance=0.4, emotion_trigger="concerned")
 
     def _process_world_events(self) -> List[Dict[str, Any]]:

@@ -1,0 +1,159 @@
+"""
+Has a language model write everything people say in one day.
+
+The whole day goes into a single request. That keeps free API plans usable, and
+lets the talk by the fire pick up what was said at noon. The model gets what is
+true for the speakers: character, mood, goals, relationships, work and memories
+of each other. Besides the lines, it says what each person takes away from the
+talk and whether it brought them closer.
+"""
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Dict, List
+
+from ..agents.llm_integration import LLMProvider, ModelError
+
+MAX_TOKENS = 4000
+MAX_LINES = 10
+MAX_LINE_LENGTH = 200
+
+INSTRUCTIONS = """You write the dialogue for a living simulation of a small village before the age of machines.
+Below are the villagers and today's talks, in the order they happen. Write what people say in each talk.
+
+- Speak like real people: plain, short sentences, sometimes unfinished, funny, stubborn or evasive. No speeches.
+- Each voice is different and fits the person's age, character and mood. Show traits, never name them.
+- People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
+- Build on what they remember of each other. Do not repeat an earlier talk.
+- People know only what has already happened at that hour, and nothing about our time.
+- Use only the villagers and facts given. Do not invent deaths, births, disasters or new people.
+- A talk between two people has 5 to 7 lines. A talk by the fire has 7 to 10, and most of those present speak.
+- Every line has at most 22 words. Only spoken words, no stage directions.
+
+Answer with JSON only, in this form:
+{"talks": [{"id": 1, "topic": "what it was about, 2 to 6 words that fit after 'talks about'",
+"lines": [{"speaker": "Name", "text": "spoken words"}],
+"remember": {"Name": "what this person takes away from it, one short sentence starting with I"},
+"bond": "closer, same or colder"}]}"""
+
+
+@dataclass
+class WrittenTalk:
+    topic: str
+    lines: List[Dict[str, str]]
+    remember: Dict[str, str] = field(default_factory=dict)
+    bond: str = "same"
+
+
+def write_day(
+    provider: LLMProvider, world: Any, people: List[Any], activities: List[Any], talks: List[Any]
+) -> Dict[str, WrittenTalk]:
+    """The day's talks by conversation id. Talks the model got wrong are left out. Raises ModelError if all are."""
+    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks)}"
+    answer = parse_json(provider.generate_response(prompt, max_tokens=MAX_TOKENS, temperature=None))
+    written = {}
+    rows = answer.get("talks")
+    for row in rows if isinstance(rows, list) else []:
+        number = str(row.get("id")) if isinstance(row, dict) else ""
+        if number.isdigit() and 1 <= int(number) <= len(talks):
+            talk = talks[int(number) - 1]
+            result = read_talk(row, talk.participants)
+            if result:
+                written[talk.id] = result
+    if not written:
+        raise ModelError("The model's answer could not be used.")
+    return written
+
+
+def describe_day(world: Any, people: List[Any], activities: List[Any], talks: List[Any]) -> str:
+    recent = [event.description for event in world.events if event.day >= world.current_day - 3][-3:]
+    parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
+    parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
+    parts.append("\nVILLAGERS")
+    parts += [describe_person(agent, activities) for agent in people]
+    parts.append("\nTALKS")
+    by_name = {agent.name: agent for agent in people}
+    for number, talk in enumerate(talks, 1):
+        place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
+        parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
+        if len(talk.participants) == 2:
+            for name, other in (talk.participants, talk.participants[::-1]):
+                for memory in memories_of(by_name[name], other):
+                    parts.append(f"   {name} remembers: {memory}")
+    return "\n".join(parts)
+
+
+def describe_person(agent: Any, activities: List[Any]) -> str:
+    # Imported here because daily_life uses this module.
+    from .daily_life import infinitive, relationship_word
+
+    work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
+    bonds = [f"{name} ({relationship_word(value)})" for name, value in agent.relationships.items()]
+    state = "ill or hurt" if agent.health < 0.4 else "weak" if agent.health < 0.7 else "healthy"
+    tired = ", exhausted" if agent.energy < 0.3 else ""
+    return (
+        f"- {agent.name}, {agent.gender}, {agent.age}. {', '.join(agent.traits)}. "
+        f"Feels {agent.emotion}, {state}{tired}. Wants to {infinitive(agent)}. "
+        f"Knows {', '.join(bonds) or 'nobody well'}. Today: {'; '.join(work) or 'nothing much'}."
+    )
+
+
+def memories_of(agent: Any, other: str, limit: int = 3) -> List[str]:
+    """What someone last took away from talking with another person, oldest first."""
+    found: List[str] = []
+    for memory in reversed(agent.memory.memories):
+        if memory.memory_type == "relationship" and other in memory.content and memory.content not in found:
+            found.append(memory.content)
+            if len(found) == limit:
+                break
+    return found[::-1]
+
+
+def parse_json(text: str) -> Dict[str, Any]:
+    """The JSON object in the answer, also when the model wrapped it in other text."""
+    text = text.rpartition("</think>")[2]
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        answer = json.loads(text[start : end + 1], strict=False)
+    except ValueError:
+        raise ModelError("The model's answer could not be used.") from None
+    return answer if isinstance(answer, dict) else {}
+
+
+def read_talk(row: Dict[str, Any], participants: List[str]) -> "WrittenTalk | None":
+    names = {name.lower(): name for name in participants}
+    lines = []
+    for line in row.get("lines") if isinstance(row.get("lines"), list) else []:
+        if not isinstance(line, dict):
+            continue
+        speaker = names.get(str(line.get("speaker", "")).strip().lower())
+        text = one_line(line.get("text"), MAX_LINE_LENGTH)
+        if speaker and text:
+            lines.append({"speaker": speaker, "text": text})
+    topic = one_line(row.get("topic"), 80).rstrip(".")
+    if len(lines) < 2 or not topic:
+        return None
+
+    remember = row.get("remember") if isinstance(row.get("remember"), dict) else {}
+    bond = str(row.get("bond", "")).strip().lower()
+    return WrittenTalk(
+        topic[0].lower() + topic[1:] if topic.split()[0] not in participants else topic,
+        lines[:MAX_LINES],
+        {names[k.lower()]: one_line(v, 240) for k, v in remember.items() if k.lower() in names and one_line(v, 240)},
+        bond if bond in ("closer", "colder") else "same",
+    )
+
+
+def one_line(value: Any, limit: int) -> str:
+    text = " ".join(value.split()).strip('"“” ') if isinstance(value, str) else ""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def clock(hour: float) -> str:
+    return f"{int(hour)}:{round(hour % 1 * 60):02d}"
+
+
+def place_name(location: str) -> str:
+    return "in the village" if location == "village_center" else f"at the {location}"

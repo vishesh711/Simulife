@@ -7,7 +7,7 @@ import json
 import random
 from typing import Dict, List, Any, Optional
 from .memory_manager import MemoryManager
-from .llm_integration import LLMAgentBrain, create_llm_provider
+from .llm_integration import LLMAgentBrain, create_llm_provider, default_llm_config
 
 
 class BaseAgent:
@@ -142,12 +142,7 @@ class BaseAgent:
         self.pregnancies = config.get("pregnancies", [])
         
         # LLM brain for intelligent decision-making
-        try:
-            from config import LLM_CONFIG
-            llm_config = config.get("llm_config", LLM_CONFIG)
-        except ImportError:
-            llm_config = config.get("llm_config", {"provider_type": "mock"})
-        provider = create_llm_provider(**llm_config)
+        provider = create_llm_provider(**(config.get("llm_config") or default_llm_config()))
         self.brain = LLMAgentBrain(provider)
         
         # Status tracking

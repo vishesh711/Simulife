@@ -8,14 +8,16 @@ import random
 from typing import Dict, List, Any, Optional, Union
 from abc import ABC, abstractmethod
 
+import openai
+
 
 class LLMProvider(ABC):
     """Abstract base class for LLM providers."""
     
     @abstractmethod
     def generate_response(self, prompt: str, max_tokens: int = 150, 
-                         temperature: float = 0.7) -> str:
-        """Generate a response using the LLM."""
+                         temperature: Optional[float] = None) -> str:
+        """Generate a response using the LLM. Raises ModelError if that is not possible."""
         pass
 
 
@@ -104,57 +106,91 @@ class MockLLMProvider(LLMProvider):
         return "contemplates the situation carefully and considers their options"
 
 
+class ModelError(Exception):
+    """The language model could not be used. The message is fit to show to the user."""
+
+
 class OpenAIProvider(LLMProvider):
-    """OpenAI GPT provider (requires openai package and API key)."""
-    
-    def __init__(self, model: str = "gpt-3.5-turbo", api_key: Optional[str] = None):
-        try:
-            import openai
-            self.client = openai.OpenAI(api_key=api_key or os.getenv("OPENAI_API_KEY"))
-            self.model = model
-        except ImportError:
-            raise ImportError("openai package not installed. Run: pip install openai")
-    
-    def generate_response(self, prompt: str, max_tokens: int = 150, 
-                         temperature: float = 0.7) -> str:
+    """OpenAI, or any service that offers the same chat API at another base_url, such as a local Ollama."""
+
+    service = "OpenAI"
+    key_variable = "OPENAI_API_KEY"
+    default_model = "gpt-6-luna"
+    default_base_url: Optional[str] = None
+    # Answer directly. Long reasoning costs time and tokens and does not make small talk better.
+    default_options: Dict[str, Any] = {"reasoning_effort": "low"}
+    token_limit_field = "max_completion_tokens"
+
+    def __init__(
+        self,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        options: Optional[Dict[str, Any]] = None,
+        timeout: float = 90,
+    ):
+        """`options` are extra fields for the request, for models that need other settings."""
+        key = api_key or os.getenv(self.key_variable) or ("not-needed" if base_url else None)
+        if not key:
+            raise ValueError(f"No API key for {self.service}. Set {self.key_variable}, or api_key in config.py.")
+        self.model = model or self.default_model
+        elsewhere = base_url and not self.default_base_url  # not OpenAI itself, so do not assume its settings
+        self.options = options if options is not None else {} if elsewhere else self.default_options
+        self.client = openai.OpenAI(
+            api_key=key, base_url=base_url or self.default_base_url, timeout=timeout, max_retries=1
+        )
+
+    def generate_response(self, prompt: str, max_tokens: int = 150, temperature: Optional[float] = None) -> str:
+        settings = {} if temperature is None else {"temperature": temperature}
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens,
-                temperature=temperature
+                extra_body={self.token_limit_field: max_tokens, **self.options},
+                **settings,
             )
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            # Fallback to mock response if API fails
-            print(f"OpenAI API error: {e}, falling back to mock response")
-            return MockLLMProvider().generate_response(prompt, max_tokens, temperature)
+        except openai.OpenAIError as error:
+            raise ModelError(self._explain(error)) from error
+        text = response.choices[0].message.content if response.choices else None
+        if not text:
+            raise ModelError(f"{self.service} sent an empty answer.")
+        return text.strip()
+
+    def _explain(self, error: Exception) -> str:
+        if isinstance(error, (openai.AuthenticationError, openai.PermissionDeniedError)):
+            return f"{self.service} did not accept the API key."
+        if isinstance(error, openai.NotFoundError):
+            return f"{self.service} does not offer the model {self.model}."
+        if isinstance(error, openai.RateLimitError):
+            return f"The {self.service} usage limit is reached."
+        if isinstance(error, openai.APITimeoutError):
+            return f"{self.service} took too long to answer."
+        if isinstance(error, openai.APIConnectionError):
+            return f"{self.service} could not be reached."
+        return f"{self.service} answered with an error ({getattr(error, 'status_code', type(error).__name__)})."
 
 
-class GroqProvider(LLMProvider):
-    """Groq provider for fast inference (requires groq package and API key)."""
-    
-    def __init__(self, model: str = "mixtral-8x7b-32768", api_key: Optional[str] = None):
-        try:
-            import groq
-            self.client = groq.Groq(api_key=api_key or os.getenv("GROQ_API_KEY"))
-            self.model = model
-        except ImportError:
-            raise ImportError("groq package not installed. Run: pip install groq")
-    
-    def generate_response(self, prompt: str, max_tokens: int = 150, 
-                         temperature: float = 0.7) -> str:
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=max_tokens,
-                temperature=temperature
-            )
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"Groq API error: {e}, falling back to mock response")
-            return MockLLMProvider().generate_response(prompt, max_tokens, temperature)
+class NvidiaProvider(OpenAIProvider):
+    """Models hosted by NVIDIA, see https://build.nvidia.com."""
+
+    service = "NVIDIA"
+    key_variable = "NVIDIA_API_KEY"
+    default_model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    default_base_url = "https://integrate.api.nvidia.com/v1"
+    default_options = {"chat_template_kwargs": {"enable_thinking": False}}
+    token_limit_field = "max_tokens"
+
+
+class GroqProvider(OpenAIProvider):
+    """Models hosted by Groq, see https://console.groq.com."""
+
+    service = "Groq"
+    key_variable = "GROQ_API_KEY"
+    default_model = "openai/gpt-oss-120b"
+    default_base_url = "https://api.groq.com/openai/v1"
+
+
+PROVIDERS = {"nvidia": NvidiaProvider, "groq": GroqProvider, "openai": OpenAIProvider}
 
 
 class LLMAgentBrain:
@@ -314,43 +350,22 @@ Values: [value1], [value2], [value3]"""
         return result
 
 
-# Factory function for easy LLM provider creation
 def create_llm_provider(provider_type: str = "mock", **kwargs) -> LLMProvider:
-    """
-    Factory function to create LLM providers.
-    
-    Args:
-        provider_type: "mock", "openai", or "groq"
-        **kwargs: Additional arguments for the provider
-    
-    Returns:
-        LLMProvider instance
-    """
-    if provider_type.lower() == "mock":
+    """Create a provider: "mock", or one of PROVIDERS with its arguments."""
+    name = provider_type.lower()
+    if name == "mock":
         return MockLLMProvider()
-    elif provider_type.lower() == "openai":
-        return OpenAIProvider(**kwargs)
-    elif provider_type.lower() == "groq":
-        return GroqProvider(**kwargs)
-    else:
-        raise ValueError(f"Unknown provider type: {provider_type}")
+    if name not in PROVIDERS:
+        raise ValueError(f"Unknown provider type: {provider_type}. Use mock, {', '.join(PROVIDERS)}.")
+    return PROVIDERS[name](**kwargs)
 
 
-# Example usage configurations
-DEFAULT_CONFIG = {
-    "provider_type": "mock",  # Start with mock for development
-    "temperature": 0.7,
-    "max_tokens": 150
-}
+def default_llm_config() -> Dict[str, Any]:
+    """LLM_CONFIG from config.py, else the first service whose API key is in the environment, else no model."""
+    try:
+        from config import LLM_CONFIG
 
-CREATIVE_CONFIG = {
-    "provider_type": "mock",
-    "temperature": 0.9,  # More creative/random
-    "max_tokens": 200
-}
-
-FOCUSED_CONFIG = {
-    "provider_type": "mock", 
-    "temperature": 0.3,  # More focused/deterministic
-    "max_tokens": 100
-} 
+        return LLM_CONFIG
+    except ImportError:
+        found = next((name for name, provider in PROVIDERS.items() if os.getenv(provider.key_variable)), "mock")
+        return {"provider_type": found}

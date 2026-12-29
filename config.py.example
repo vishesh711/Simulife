@@ -1,16 +1,18 @@
 """
 SimuLife Configuration
-Enhanced settings for GROQ API and advanced simulation features
+Settings for the language model and advanced simulation features
 """
 
 import os
 
-# LLM Configuration
+# The language model that writes what people say. Copy this file to config.py, which git ignores, and add your key.
+# Or leave this file alone and set NVIDIA_API_KEY, GROQ_API_KEY or OPENAI_API_KEY in the environment.
 LLM_CONFIG = {
-    "provider_type": "groq",
-    "api_key": "your_groq_api_key_here",  # Replace with your actual Groq API key
-    "model": "mixtral-8x7b-32768"  # Fast and capable model
-    # Note: temperature and max_tokens are passed to generate_response(), not __init__()
+    "provider_type": "nvidia",  # "nvidia", "groq", "openai", or "mock" for no model
+    "api_key": "your_api_key_here",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    # For a model on your own computer, for example with Ollama:
+    # "provider_type": "openai", "base_url": "http://localhost:11434/v1", "model": "llama3.1"
 }
 
 # Enhanced Reproduction System Configuration

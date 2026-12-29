@@ -322,6 +322,12 @@ class AdvancedEventSystem:
         description = template.description_template
         
         # Select participants based on event type
+        if "{elder}" in description:
+            elder = max(alive_agents, key=lambda a: a.age)
+            event_data["participants"].append(elder.name)
+            event_data["location"] = elder.location
+            description = description.replace("{elder}", elder.name)
+        
         if "{agent1}" in description or "{discoverer}" in description or "{challenger}" in description:
             # Select appropriate agent
             suitable_agents = alive_agents
@@ -354,6 +360,11 @@ class AdvancedEventSystem:
                 description = description.replace("{agent2}", second_agent.name)
                 description = description.replace("{student}", second_agent.name)
         
+        if "{leader}" in description:
+            others = [a for a in alive_agents if a.name not in event_data["participants"]]
+            leader = max(others, key=lambda a: a.reputation).name if others else "the elders"
+            description = description.replace("{leader}", leader)
+        
         if "{agent3}" in description:
             remaining_agents = [a for a in alive_agents if a.name not in event_data["participants"]]
             if remaining_agents:
@@ -365,7 +376,7 @@ class AdvancedEventSystem:
         if "{location}" in description:
             locations = list(world_state.locations.keys())
             location = random.choice(locations)
-            description = description.replace("{location}", location)
+            description = description.replace("{location}", "the " + location.replace("_", " "))
             event_data["location"] = location
         
         # Replace other placeholders
