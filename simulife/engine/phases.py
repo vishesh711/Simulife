@@ -9,7 +9,8 @@ reached, also when people die or leave a hut empty later.
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-YEAR = 360
+from ..agents.lifespan import DAYS_PER_YEAR
+
 A_PEOPLE = 12
 
 Found = Optional[Tuple[int, str]]  # the day, and what happened
@@ -48,9 +49,9 @@ class Past:
         today = self.world.current_day
         born_here = {e.participants[0] for e in self.world.events if e.event_type == "birth"}
         grown = [
-            (agent.birth_day + YEAR, f"{agent.name} turned one")
+            (agent.birth_day + DAYS_PER_YEAR, f"{agent.name} turned one")
             for agent in self.agents
-            if agent.name in born_here and agent.is_alive and agent.birth_day + YEAR <= today
+            if agent.name in born_here and agent.is_alive and agent.birth_day + DAYS_PER_YEAR <= today
         ]
         return min(grown, default=None)
 

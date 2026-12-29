@@ -39,7 +39,7 @@ that fails is noted in `system_errors`, and the others carry on.
 | The six phases of a village | `phases` |
 | Saving and loading | `savegame` |
 
-`simulife/agents/` holds the people themselves: `base_agent` (who they are), `memory_manager` (what they remember, found
+`simulife/agents/` holds the people themselves: `lifespan` (how fast they age: `DAYS_PER_YEAR`), `base_agent` (who they are), `memory_manager` (what they remember, found
 again by meaning), `reproduction` (pregnancies and what children inherit) and `llm_integration` (the AI services).
 
 ## Add your own people

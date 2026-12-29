@@ -2,6 +2,7 @@
 
 import pytest
 
+from simulife.agents.lifespan import DAYS_PER_YEAR
 from simulife.engine import savegame
 from simulife.engine.cultural_movements_system import CulturalMovementsSystem
 from simulife.engine.phases import PHASES, Phases
@@ -53,9 +54,9 @@ def test_a_people_needs_fields_laws_a_dozen_and_a_child_who_lives(engine):
     for day in range(40, 40 + 12 - len(people)):
         tell(engine, day, "arrival", f"Stranger {day}")
     engine.agents = [*people, *people[:1] * (12 - len(people))]
-    assert look_back(engine, 389) == []
+    assert look_back(engine, 29 + DAYS_PER_YEAR) == []
     assert "Be a dozen people" in engine.phases.reached
-    assert look_back(engine, 390) == ["One people"]
+    assert look_back(engine, 30 + DAYS_PER_YEAR) == ["One people"]
     assert engine.phases.next.title == "Neighbours"
     assert look_back(engine, 9000) == []
 

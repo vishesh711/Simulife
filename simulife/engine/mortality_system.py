@@ -8,6 +8,8 @@ from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, asdict
 from enum import Enum
 
+from ..agents.lifespan import DAYS_PER_YEAR, age_on, risk_of_dying
+
 
 class DeathCause(Enum):
     """Possible causes of death in SimuLife."""
@@ -77,7 +79,6 @@ class MortalitySystem:
         }
         
         # Mortality configuration
-        self.base_mortality_rates = self._initialize_mortality_rates()
         self.aging_progression = self._initialize_aging_progression()
     
     def _initialize_aging_effects(self) -> Dict[LifeStage, AgingEffect]:
@@ -157,19 +158,6 @@ class MortalitySystem:
             )
         }
     
-    def _initialize_mortality_rates(self) -> Dict[LifeStage, float]:
-        """Initialize base mortality rates for different life stages (per day)."""
-        return {
-            LifeStage.INFANT: 0.0002,      # High infant mortality
-            LifeStage.CHILD: 0.00002,      # Very low child mortality
-            LifeStage.ADOLESCENT: 0.00002, # Low adolescent mortality
-            LifeStage.YOUNG_ADULT: 0.00003, # Low young adult mortality
-            LifeStage.ADULT: 0.00005,      # Moderate adult mortality
-            LifeStage.MIDDLE_AGED: 0.0001, # Increasing mortality
-            LifeStage.ELDER: 0.0003,       # Higher elder mortality
-            LifeStage.ANCIENT: 0.0008      # High ancient mortality
-        }
-    
     def _initialize_aging_progression(self) -> Dict[str, Dict[str, Any]]:
         """Initialize aging progression effects."""
         return {
@@ -223,7 +211,7 @@ class MortalitySystem:
                 continue
             
             # Age the agent
-            agent.age = (current_day - agent.birth_day) // 365
+            agent.age = age_on(current_day, agent.birth_day)
             life_stage = self.get_life_stage(agent.age)
             
             # Apply aging effects
@@ -244,9 +232,9 @@ class MortalitySystem:
         aging_effect = self.aging_effects[life_stage]
         effects_applied = []
         
-        # Health effects (health and skill rates are per year, this runs every day)
+        # Health effects (health and skill rates are per year of life, this runs every day)
         if aging_effect.health_impact > 0:
-            health_decline = aging_effect.health_impact / 365 * random.uniform(0.5, 1.5)
+            health_decline = aging_effect.health_impact / DAYS_PER_YEAR * random.uniform(0.5, 1.5)
             agent.health = max(0.0, agent.health - health_decline)
             if health_decline > 0.01:  # Significant decline
                 effects_applied.append(f"health decline (-{health_decline:.3f})")
@@ -262,7 +250,7 @@ class MortalitySystem:
         if aging_effect.skill_decay_rate > 0 and hasattr(agent, 'skills'):
             for skill_name, skill_value in agent.skills.items():
                 if isinstance(skill_value, float):
-                    decay = aging_effect.skill_decay_rate / 365 * random.uniform(0.5, 1.5)
+                    decay = aging_effect.skill_decay_rate / DAYS_PER_YEAR * random.uniform(0.5, 1.5)
                     agent.skills[skill_name] = max(0.0, skill_value - decay)
                     if decay > 0.002:
                         effects_applied.append(f"{skill_name} skill decay")
@@ -293,7 +281,7 @@ class MortalitySystem:
     
     def _check_mortality(self, agent: Any, life_stage: LifeStage, current_day: int) -> Optional[Dict[str, Any]]:
         """Check if an agent dies this day."""
-        base_mortality = self.base_mortality_rates[life_stage]
+        base_mortality = risk_of_dying(agent.age) / DAYS_PER_YEAR
         
         # Modify mortality based on health
         health_modifier = 1.0

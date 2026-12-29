@@ -200,6 +200,9 @@ export interface Agent {
   personality: Record<string, number>;
   relationships: Record<string, string>;
   partner: string | null;
+  /** Also those who have died */
+  parents: string[];
+  children: string[];
   skills: Record<string, number>;
   /** What they live for; `text` fits after "lives to" and `because` after "after" */
   lifePurpose: { text: string; since: number; because: string } | null;

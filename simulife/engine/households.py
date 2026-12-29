@@ -10,13 +10,16 @@ to whoever builds one with their own hands.
 import random
 from typing import Any, Dict, List, Optional
 
+from ..agents.lifespan import DAYS_PER_YEAR
 from .daily_life import Asking
 from .settlements import ADULT, household
 
 HUTS = 6  # places for homes around the fire, as in civilisation.py
-DAYS_BETWEEN_TALKS = 45
-LONG = 300  # days of hoping after which people ask themselves why no child comes
+DAYS_BETWEEN_TALKS = 15
+LONG = 3 * DAYS_PER_YEAR  # days of hoping after which people ask themselves why no child comes
 DAYS_BETWEEN_MOVES = 8
+CROWDED = 16  # from this many people on, a village feels full
+WITH_CHILDREN = (0.35, 0.25, -0.15, -0.35)  # how the wish for another changes with every child
 WARM = {"kind", "protective", "patient", "loyal", "optimistic", "gentle", "empathetic"}
 FREE = {"ambitious", "restless", "withdrawn", "bitter", "adventurous", "suspicious", "proud"}
 
@@ -40,9 +43,10 @@ class Households:
         wish += 0.08 * min(3, len(WARM & traits)) - 0.08 * min(3, len(FREE & traits))
         wish += 0.25 * (engine.purposes.of(agent.name) == "family")
         living = engine._living()
-        wish += 0.1 - 0.13 * sum(
-            name in living and living[name].age < ADULT for name in agent.family.get("children", [])
-        )
+        children = sum(name in living for name in agent.family.get("children", []))
+        wish += WITH_CHILDREN[min(children, len(WITH_CHILDREN) - 1)]
+        neighbours = sum(other.village == agent.village for other in living.values())
+        wish -= 0.03 * max(0, neighbours - CROWDED)
         return wish - 0.5 * (agent.name in engine._hungry()) - 0.15 * (agent.health < 0.6)
 
     def readiness(self, a: Any, b: Any, engine: Any) -> float:

@@ -4,7 +4,8 @@
 
 ![People of a village in a forest clearing on a summer day](docs/images/village.jpg)
 
-Five people arrive in a valley. They get hungry, work, talk, quarrel, fall in love, have children, grow old and die.
+Five people arrive in a valley. They get hungry, work, talk, quarrel, fall in love, have children, grow old and die,
+and their children carry the village on.
 Somebody watches clay harden by the fire and has an idea. Somebody else cannot stand the crowd any more and leaves to
 start a village of their own. You watch it all live, in a 3D world in your browser.
 

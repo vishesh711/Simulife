@@ -6,6 +6,7 @@ Each agent has personality, memory, emotions, and can make decisions.
 import random
 from typing import Dict, List, Any, Optional
 from .memory_manager import MemoryManager
+from .lifespan import DAYS_PER_YEAR, age_on, fertility_at
 from .llm_integration import LLMAgentBrain, create_llm_provider, default_llm_config
 
 
@@ -28,7 +29,7 @@ class BaseAgent:
         self.id = config.get("id", f"agent_{random.randint(1000, 9999)}")
         self.name = config["name"]
         self.age = config.get("age", 25)
-        self.birth_day = config.get("birth_day", world_day - self.age * 365)
+        self.birth_day = config.get("birth_day", world_day - self.age * DAYS_PER_YEAR)
         
         # Biological attributes
         self.gender = config.get("gender", random.choice(["male", "female"]))
@@ -400,9 +401,7 @@ class BaseAgent:
         """
         Age the agent by one day and update states.
         """
-        # Update age if needed (simplified - could be more complex)
-        days_lived = world_day - self.birth_day
-        self.age = days_lived // 365
+        self.age = age_on(world_day, self.birth_day)
         
         # Gradual changes over time
         self.energy = min(1.0, self.energy + random.uniform(-0.1, 0.2))
@@ -620,12 +619,6 @@ class BaseAgent:
         return True
     
     def update_fertility_with_age(self):
-        """Update fertility based on current age."""
-        if 16 <= self.age <= 25:
-            self.fertility = min(1.0, self.fertility + 0.01)  # Peak fertility
-        elif 25 < self.age <= 35:
-            self.fertility = max(0.8, self.fertility - 0.005)  # Gradual decline
-        elif 35 < self.age <= 45:
-            self.fertility = max(0.3, self.fertility - 0.02)  # Faster decline
-        else:
-            self.fertility = max(0.1, self.fertility - 0.05)  # Very low fertility 
+        """Hunger and crowding change it too. Then it finds its way back, day by day."""
+        usual = fertility_at(self.age)
+        self.fertility += max(-0.05, min(0.05, usual - self.fertility))
