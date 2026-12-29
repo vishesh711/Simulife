@@ -80,34 +80,18 @@ class PopulationDynamicsSystem:
         
         return metrics
     
-    def calculate_resource_pressure(self, world_resources: Dict[str, float], 
-                                  population_size: int) -> float:
+    def calculate_resource_pressure(self, agents: List[Any]) -> float:
         """
-        Calculate resource pressure based on population vs available resources.
+        Calculate resource pressure from how much food and water people actually have.
         
         Returns:
-            Float between 0.0 (abundant resources) and 1.0+ (severe scarcity)
+            Float between 0.0 (everyone has plenty) and 2.0 (nobody has anything)
         """
-        if population_size == 0:
+        if not agents:
             return 0.0
-            
-        # Calculate resource demand per person
-        base_demand_per_person = 1.0
-        total_demand = population_size * base_demand_per_person
-        
-        # Calculate available resources
-        essential_resources = ['food', 'water', 'shelter_materials', 'medicine']
-        available_resources = 0.0
-        
-        for resource in essential_resources:
-            available_resources += world_resources.get(resource, 0.0)
-            
-        # Resource pressure calculation
-        if available_resources <= 0:
-            return 1.5  # Severe scarcity
-        
-        pressure = total_demand / available_resources
-        return min(pressure, 2.0)  # Cap at 2.0 for extreme scarcity
+        enough = 0.7
+        stores = [min(a.personal_resources["food"], a.personal_resources["water"]) for a in agents]
+        return 2.0 * max(0.0, 1.0 - sum(stores) / len(stores) / enough)
     
     def apply_population_pressure_effects(self, agents: List[Any], 
                                         resource_pressure: float,
@@ -232,7 +216,8 @@ class PopulationDynamicsSystem:
     def natural_population_regulation(self, agents: List[Any], 
                                     current_day: int) -> List[Dict[str, Any]]:
         """
-        Apply natural population regulation mechanisms (disease, aging, accidents).
+        Apply extra mortality when the community outgrows its land. Ordinary aging,
+        illness and accidents are the mortality system's job.
         
         Returns:
             List of mortality/morbidity events
@@ -241,14 +226,9 @@ class PopulationDynamicsSystem:
         alive_agents = [a for a in agents if getattr(a, 'is_alive', True)]
         population = len(alive_agents)
         
-        # Population-dependent mortality rate
-        base_mortality = 0.001  # 0.1% daily base mortality
-        if population > self.carrying_capacity * 0.8:
-            # Increased mortality due to overcrowding
-            overcrowding_factor = (population / self.carrying_capacity) ** 2
-            mortality_rate = base_mortality * overcrowding_factor
-        else:
-            mortality_rate = base_mortality
+        if population <= self.carrying_capacity * 0.8:
+            return events
+        mortality_rate = 0.001 * (population / self.carrying_capacity) ** 2
             
         # Apply mortality
         for agent in alive_agents:

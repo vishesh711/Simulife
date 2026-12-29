@@ -59,7 +59,7 @@ class MemoryManager:
     def store_memory(self, content: str, importance: float = 1.0, 
                     emotion: str = "neutral", day: int = 0, 
                     memory_type: str = "experience") -> None:
-        """Store a new memory with vector embedding."""
+        """Store a new memory with vector embedding. The engine saves to disk once a day."""
         memory = Memory(content, importance, emotion, day, memory_type)
         
         # Create embedding
@@ -70,9 +70,6 @@ class MemoryManager:
         
         # Add to memory list
         self.memories.append(memory)
-        
-        # Save to disk
-        self.save_memories()
 
     def recall_memories(self, query: str, top_k: int = 5, 
                        memory_type: Optional[str] = None,

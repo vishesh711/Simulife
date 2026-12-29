@@ -637,12 +637,12 @@ class MilestoneTracker:
         
         # Check for inter-faction relationships
         if hasattr(world_state, 'factions') and len(world_state.factions) >= 2:
-            factions = world_state.factions
+            factions = list(world_state.factions.values())
             for i, faction1 in enumerate(factions):
                 for j, faction2 in enumerate(factions[i+1:], i+1):
                     # Check if members of different factions have positive relationships
-                    faction1_members = getattr(faction1, 'members', [])
-                    faction2_members = getattr(faction2, 'members', [])
+                    faction1_members = faction1.get('members', [])
+                    faction2_members = faction2.get('members', [])
                     
                     for member1_name in faction1_members:
                         member1 = next((a for a in agents if a.name == member1_name), None)

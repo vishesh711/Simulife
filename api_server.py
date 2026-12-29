@@ -18,19 +18,12 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from simulife.engine.daily_life import relationship_word
 from simulife.engine.simulation_loop import SimulationEngine
 
 AGENT_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "agent_configs")
-MIN_SPEED, MAX_SPEED = 0.1, 10.0
-
-# Where each location sits on the dashboard's 0-100 map.
-LOCATION_POSITIONS = {
-    "village_center": (50, 50),
-    "forest": (25, 30),
-    "river": (75, 35),
-    "mountains": (30, 78),
-    "fields": (75, 75),
-}
+MIN_DAY_SECONDS, MAX_DAY_SECONDS = 20, 900
+TICK_SECONDS = 0.1
 
 
 def create_engine() -> SimulationEngine:
@@ -47,11 +40,13 @@ def create_engine() -> SimulationEngine:
 
 class SimulationRunner:
     """
-    Owns the engine and advances it one day at a time.
+    Owns the engine and the world clock.
 
-    Days run in a worker thread so the server stays responsive. Requests read
-    `snapshot`, which is replaced after each finished day, so they never see a
-    half-processed one.
+    The engine works out a whole day at once; the clock then plays that day back
+    over `day_seconds`, and everyone watching sees the same moment of it. Days
+    are computed in a worker thread so the server stays responsive. Requests
+    read `snapshot`, which is replaced after each computed day, so they never
+    see a half-processed one.
     """
 
     def __init__(self, engine_factory: Callable[[], SimulationEngine] = create_engine):
@@ -60,7 +55,8 @@ class SimulationRunner:
         self.snapshot: Optional[Dict[str, Any]] = None
         self.problem = "The simulation is still loading"
         self.is_running = False
-        self.speed = 1.0  # days per second
+        self.day_seconds = 180.0
+        self.day_progress = 0.0  # 0 at dawn, 1 at the next dawn
         self.clients: List[WebSocket] = []
         self._day_lock = asyncio.Lock()
 
@@ -82,14 +78,19 @@ class SimulationRunner:
         async with self._day_lock:
             await asyncio.to_thread(self.engine.run_day, False)
             self.snapshot = build_snapshot(self.engine)
+            self.day_progress = 0.0
         if self.snapshot["simulation"]["population"] == 0:
             self.is_running = False
         await self.notify()
 
     async def run_forever(self) -> None:
         while True:
+            await asyncio.sleep(TICK_SECONDS)
             if not self.is_running:
-                await asyncio.sleep(0.1)
+                continue
+            self.day_progress = min(1.0, self.day_progress + TICK_SECONDS / self.day_seconds)
+            nothing_lived_yet = self.snapshot["simulation"]["day"] == 0
+            if self.day_progress < 1.0 and not nothing_lived_yet:
                 continue
             try:
                 await self.advance_day()
@@ -97,7 +98,6 @@ class SimulationRunner:
                 self.is_running = False
                 print(f"❌ Simulation paused after an error: {e}")
                 await self.notify()
-            await asyncio.sleep(1.0 / self.speed)
 
     async def notify(self) -> None:
         """Tell every connected dashboard that there is new data to fetch."""
@@ -114,7 +114,8 @@ def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
     living = [agent for agent in engine.agents if agent.is_alive]
     return {
         "simulation": describe_simulation(engine, living),
-        "agents": [describe_agent(engine, agent, place) for agent, place in place_agents(living)],
+        "agents": [describe_agent(engine, agent) for agent in living],
+        "day": describe_day(engine, living),
         "events": [describe_event(event) for event in reversed(engine.world.events)],
         "wellbeing": describe_wellbeing(engine, living),
         "milestones": describe_milestones(engine),
@@ -143,30 +144,22 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
             "technologies": engine.technology_system.get_technology_summary()["discovered_technologies"],
             "culturalArtifacts": len(engine.cultural_artifact_system.artifacts),
         },
-        "locations": [
-            {"id": name, "name": readable(name), "x": x, "y": y} for name, (x, y) in LOCATION_POSITIONS.items()
-        ],
         "systemErrors": dict(engine.system_errors),
     }
 
 
-def place_agents(agents: List[Any]) -> List[Any]:
-    """Pair each agent with a map position, spreading out those who share a location."""
-    placed = []
-    by_location: Dict[str, List[Any]] = {}
-    for agent in agents:
-        by_location.setdefault(agent.location, []).append(agent)
-    for location, group in by_location.items():
-        center_x, center_y = LOCATION_POSITIONS.get(location, (50, 50))
-        for i, agent in enumerate(group):
-            angle = 2 * math.pi * i / len(group)
-            radius = 5 if len(group) > 1 else 0
-            position = {"x": center_x + radius * math.cos(angle), "y": center_y + radius * math.sin(angle)}
-            placed.append((agent, position))
-    return placed
+def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
+    """The last computed day, without anyone who did not live to see the next."""
+    names = {agent.name for agent in living}
+    life = engine.daily_life.to_dict()
+    return {
+        "day": engine.world.current_day,
+        "activities": [activity for activity in life["activities"] if activity["agent"] in names],
+        "conversations": life["conversations"],
+    }
 
 
-def describe_agent(engine: SimulationEngine, agent: Any, position: Dict[str, float]) -> Dict[str, Any]:
+def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
     purpose = engine.life_purpose_system.agent_purposes.get(agent.name)
     return {
         "id": agent.id,
@@ -174,7 +167,6 @@ def describe_agent(engine: SimulationEngine, agent: Any, position: Dict[str, flo
         "age": agent.age,
         "gender": agent.gender,
         "location": agent.location,
-        "position": position,
         "groups": sorted(set(getattr(agent, "group_memberships", []))),
         "health": round(agent.health * 100),
         "energy": round(agent.energy * 100),
@@ -185,18 +177,13 @@ def describe_agent(engine: SimulationEngine, agent: Any, position: Dict[str, flo
         "goals": agent.goals,
         "traits": agent.traits,
         "personality": {name: round(score * 100) for name, score in agent.personality_scores.items()},
-        "relationships": {name: relationship_label(value) for name, value in agent.relationships.items()},
+        "relationships": {name: relationship_word(value) for name, value in agent.relationships.items()},
         "partner": agent.romantic_partner,
         "skills": {name: round(level * 100) for name, level in agent.skills.items() if isinstance(level, (int, float))},
         "lifePurpose": purpose.description if purpose else None,
         "memoriesCount": len(agent.memory.memories),
         "recentMemories": [memory.content for memory in reversed(agent.memory.memories[-10:])],
     }
-
-
-def relationship_label(value: Any) -> str:
-    """Relationships are plain strings, except after a conflict, when they become dicts."""
-    return str(value.get("type", "unknown")) if isinstance(value, dict) else str(value)
 
 
 def describe_event(event: Any) -> Dict[str, Any]:
@@ -275,7 +262,18 @@ async def root():
 
 @app.get("/api/simulation")
 async def get_simulation_state():
-    return {**runner.require_snapshot()["simulation"], "isRunning": runner.is_running, "speed": runner.speed}
+    return {
+        **runner.require_snapshot()["simulation"],
+        "isRunning": runner.is_running,
+        "daySeconds": runner.day_seconds,
+        "dayProgress": runner.day_progress,
+    }
+
+
+@app.get("/api/day")
+async def get_day():
+    """What everyone does and says during the current day, with hours from 6 (dawn) to 22 (night)."""
+    return runner.require_snapshot()["day"]
 
 
 @app.get("/api/agents")
@@ -301,7 +299,7 @@ async def get_milestones():
 
 @app.post("/api/control/{action}")
 async def control_simulation(action: str):
-    """Start, pause, or step the simulation by one day."""
+    """Start or pause the clock, or skip ahead to the next day."""
     if action not in ("start", "pause", "step"):
         raise HTTPException(status_code=404, detail=f"Unknown action: {action}")
 
@@ -309,8 +307,6 @@ async def control_simulation(action: str):
         raise HTTPException(status_code=409, detail="Everyone has died, so the simulation cannot continue")
 
     if action == "step":
-        if runner.is_running:
-            raise HTTPException(status_code=409, detail="Pause the simulation before stepping")
         await runner.advance_day()
     else:
         runner.is_running = action == "start"
@@ -318,14 +314,14 @@ async def control_simulation(action: str):
     return {"isRunning": runner.is_running, "day": runner.snapshot["simulation"]["day"]}
 
 
-@app.post("/api/control/speed/{speed}")
-async def set_simulation_speed(speed: float):
-    """Set how many days to simulate per second (the engine may be slower)."""
-    if not math.isfinite(speed):
-        raise HTTPException(status_code=422, detail="Speed must be a number")
-    runner.speed = max(MIN_SPEED, min(MAX_SPEED, speed))
+@app.post("/api/control/day-length/{seconds}")
+async def set_day_length(seconds: float):
+    """Set how many real seconds one day takes to watch."""
+    if not math.isfinite(seconds):
+        raise HTTPException(status_code=422, detail="The day length must be a number")
+    runner.day_seconds = max(MIN_DAY_SECONDS, min(MAX_DAY_SECONDS, seconds))
     await runner.notify()
-    return {"speed": runner.speed}
+    return {"daySeconds": runner.day_seconds}
 
 
 @app.websocket("/ws")

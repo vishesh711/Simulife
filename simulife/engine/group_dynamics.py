@@ -619,7 +619,7 @@ class GroupDynamicsSystem:
         for agent in agents:
             if (agent.is_alive and 
                 agent.name not in group_data["members"] and
-                not hasattr(agent, 'group_memberships') or len(agent.group_memberships) < 3):
+                len(getattr(agent, 'group_memberships', [])) < 3):
                 
                 # Check compatibility with group
                 compatibility = self._calculate_group_compatibility(agent, group_data)
