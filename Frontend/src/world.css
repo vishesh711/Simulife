@@ -351,6 +351,9 @@
   justify-content: space-between;
   gap: 12px;
 }
+.thought {
+  font: italic 500 19px/1.35 'Alegreya', serif;
+}
 .text-button {
   font-weight: 700;
 }

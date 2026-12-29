@@ -249,7 +249,11 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
         },
         "systemErrors": dict(engine.system_errors),
         "civilisation": describe_civilisation(engine),
-        "dialogue": {"model": engine.daily_life.model, "problem": engine.daily_life.model_problem},
+        "dialogue": {
+            "model": engine.daily_life.model,
+            "problem": engine.daily_life.model_problem,
+            "planProblem": engine.daily_life.plan_problem,
+        },
     }
 
 
@@ -290,6 +294,7 @@ def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
 
 def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
     purpose = engine.life_purpose_system.agent_purposes.get(agent.name)
+    plan = engine.daily_life.plans.get(agent.name)
     return {
         "id": agent.id,
         "name": agent.name,
@@ -303,6 +308,7 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "emotion": agent.emotion,
         "emotionIntensity": round(agent.emotion_intensity * 100),
         "currentGoal": agent.current_goal or None,
+        "thought": plan.thought if plan else None,
         "goals": agent.goals,
         "traits": agent.traits,
         "personality": {name: round(score * 100) for name, score in agent.personality_scores.items()},

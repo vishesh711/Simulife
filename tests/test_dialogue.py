@@ -22,18 +22,23 @@ def engine(make_engine):
 
 
 class ScriptedModel(LLMProvider):
+    """Answers the morning's request for decisions with `decisions`, and the request for talks with `answer`."""
+
     model = "scripted"
 
-    def __init__(self, answer):
-        self.answer, self.prompts = answer, []
+    def __init__(self, answer, decisions="{}"):
+        self.answer, self.decisions = answer, decisions
+        self.prompts, self.morning_prompts = [], []
 
     def generate_response(self, prompt, max_tokens=150, temperature=None):
-        self.prompts.append(prompt)
-        return self.answer(prompt) if callable(self.answer) else self.answer
+        morning = prompt.startswith("You decide")
+        (self.morning_prompts if morning else self.prompts).append(prompt)
+        answer = self.decisions if morning else self.answer
+        return answer(prompt) if callable(answer) else answer
 
 
-def live(engine, answer) -> ScriptedModel:
-    model = ScriptedModel(answer)
+def live(engine, answer="{}", decisions="{}") -> ScriptedModel:
+    model = ScriptedModel(answer, decisions)
     for agent in engine.agents:
         agent.brain.provider = model
     engine.run_day(verbose=False)
@@ -119,6 +124,16 @@ def test_long_or_messy_lines_are_tidied(engine):
     lines = engine.daily_life.conversations[0].lines
     assert lines[0]["text"] == "Hello there." and len(lines) == 10
     assert len(lines[1]["text"]) <= 200
+
+
+def test_a_service_that_is_down_is_asked_only_once(engine):
+    def down(_):
+        raise ModelError("NVIDIA could not be reached.")
+
+    model = live(engine, for_every_talk(engine), decisions=down)
+    assert len(model.morning_prompts) == 1 and model.prompts == []
+    assert engine.daily_life.model_problem == engine.daily_life.plan_problem == "NVIDIA could not be reached."
+    assert engine.daily_life.conversations[-1].lines
 
 
 def test_failing_service_is_reported_and_the_day_goes_on(engine):

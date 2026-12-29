@@ -99,7 +99,7 @@ Dates are what archaeologists currently think. Some early ones, such as the firs
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 
-### Let an AI model write the conversations
+### Let an AI model decide and speak for them
 
 Get a free API key for [Nemotron 3.5 Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) from
 NVIDIA, and set it before you start the server:
@@ -111,9 +111,13 @@ export NVIDIA_API_KEY="your-key-here"
 On Windows, use `$env:NVIDIA_API_KEY="your-key-here"` in PowerShell. `GROQ_API_KEY` and `OPENAI_API_KEY` work the same
 way, and `config.py.example` shows how to choose another model or one on your own computer.
 
-The model writes each day in one request, knowing everyone's character, mood, goals, work and memories of each other.
+Every morning, one request lets the model decide what each person does: their work, whom they look for at noon, and
+sometimes a new aim in life. Click someone to read what they were thinking. People can only do what they already know
+how to do. When food, water or firewood run low, some have to go and get it, so a bad decision cannot end the village.
+
+A second request writes the day's talks, knowing everyone's character, mood, goals, work and memories of each other.
 What people take away from a talk becomes a memory, and can bring them closer or drive them apart. The villagers'
-details are sent to the service you choose. If it fails, people fall back to the simple lines and the page says why.
+details are sent to the service you choose. If it fails, people fall back to habit and simple lines, and the page says why.
 
 ### Tests
 
@@ -132,7 +136,7 @@ python -m pytest
 
 **Key Points:**
 - ✅ **Works immediately** without any API keys using intelligent MockLLMProvider
-- 🔧 **Optional LLM integration** with NVIDIA, Groq or OpenAI, which then writes all conversations
+- 🔧 **Optional LLM integration** with NVIDIA, Groq or OpenAI, which then decides what people do and writes what they say
 - 📈 **5/9 development phases complete** with sophisticated agent behaviors
 - 🧬 **Reproduction system** with genetic inheritance and family trees
 - 🎭 **Advanced events** including cultural, political, and discovery mechanics

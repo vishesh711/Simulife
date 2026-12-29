@@ -27,8 +27,8 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
 
       <p className="quiet">
         {state.dialogue.model
-          ? `Conversations are written by ${state.dialogue.model}.`
-          : 'Conversations are put together from simple lines. Add an AI model’s API key to have them written for real.'}
+          ? `${state.dialogue.model} decides what people do and writes what they say.`
+          : 'People follow simple habits and say simple lines. With an AI model’s API key, they decide and speak for themselves.'}
       </p>
 
       {failures.length > 0 && (

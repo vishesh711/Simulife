@@ -1,8 +1,10 @@
 """
 Daily life: what everyone does and says in one day.
 
-Each living agent works twice, choosing by what the village lacks, what they are
-good at and what they want. In between they meet and talk, and in the evening
+Each living agent works twice. A language model decides what they do when one is
+configured (see decision_maker.py). Otherwise, and whenever it gives no usable
+answer, they choose by what the village lacks, what they are good at and what they
+want. In between they meet and talk, and in the evening
 everyone gathers around the fire to eat. Work and meals change the agents' real
 resources, health and energy; talks become memories and shape relationships.
 
@@ -11,13 +13,15 @@ dialogue_writer.py). Otherwise they are composed here from the agents' actual
 goals, moods, relationships, work and recent events.
 """
 
+import math
 import random
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..agents.llm_integration import MockLLMProvider, ModelError
+from ..agents.llm_integration import MockLLMProvider, ModelError, UnusableAnswer
 from .civilisation import Civilisation
+from .decision_maker import DAYS_BETWEEN_AIMS, Plan, plan_day
 from .dialogue_writer import WrittenTalk, write_day
 
 FAMILY = {"family", "sister", "brother", "mother", "father", "son", "daughter", "parent", "child", "sibling"}
@@ -181,6 +185,9 @@ class DailyLife:
         self.conversations: List[Conversation] = []
         self.model: Optional[str] = None  # the language model asked for the last day, if any
         self.model_problem: Optional[str] = None  # why it did not write that day
+        self.plans: Dict[str, Plan] = {}  # what the model decided for the last day, by name
+        self.plan_problem: Optional[str] = None  # why it did not decide that day
+        self.aims_since: Dict[str, int] = {}  # when someone last found a new aim
 
     def live_day(self, world: Any, agents: List[Any]) -> List[Dict[str, Any]]:
         """Play out one day. Returns the conversations in the engine's interaction format."""
@@ -191,12 +198,14 @@ class DailyLife:
 
         worked: Dict[str, str] = {}
         self.discovery = None
+        provider = self._model_of(people)
+        reachable = self._let_model_decide(provider, world, people)
         self._work(world, people, FIRST_WORK, worked)
         self._meet(world, people, MIDDAY_TALK, worked)
         self._work(world, people, SECOND_WORK, worked)
         self._meet(world, people, AFTERNOON_TALK, worked)
         self._gather_at_fire(world, people, worked)
-        self._take_away(world, people, self._let_model_write(world, people))
+        self._take_away(world, people, self._let_model_write(provider if reachable else None, world, people))
         self._share_and_recover(people)
         self._learn(world, people)
 
@@ -237,15 +246,17 @@ class DailyLife:
                 )
 
     def _work(self, world: Any, people: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
-        stock = {name: average(people, name) for name in ("food", "water", "shelter", "materials", "tools")}
+        stock = stores(people)
         healthy = min(agent.health for agent in people) > 0.7
         cold_ahead = world.season in ("autumn", "winter")
         busy: Counter = Counter()  # how many already do each kind of work
+        decided = self._decided_work(people, hours == FIRST_WORK, stock, cold_ahead)
         for agent in random.sample(people, len(people)):
             kind = (
                 "rest"
                 if agent.age < 6
-                else self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead, busy)
+                else decided.get(agent.name)
+                or self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead, busy)
             )
             work = WORK[kind]
             does, did = self.civilisation.manner(kind, work.does, work.did)
@@ -276,6 +287,38 @@ class DailyLife:
             self.activities.append(
                 Activity(agent.name, kind, work.location, *hours, description=f"{agent.name} {does}")
             )
+
+    def _decided_work(
+        self, people: List[Any], morning: bool, stock: Dict[str, float], cold_ahead: bool
+    ) -> Dict[str, str]:
+        """What the model chose, as far as it is possible. When something vital runs out, some have to go and get it."""
+        decided = {}
+        for agent in people:
+            plan = self.plans.get(agent.name)
+            kind = plan and (plan.morning if morning else plan.afternoon)
+            if kind and self._can_work(agent) and self._possible(kind, stock):
+                decided[agent.name] = kind
+        needed = {"water": 0.4, "food": 0.4, **({"materials": 0.25, "shelter": 0.4} if cold_ahead else {})}
+        for resource, least in needed.items():
+            providers = [name for name, kind in decided.items() if WORK[kind].effects.get(resource, 0) > 0]
+            missing = math.ceil(len(people) / 5) - len(providers)
+            # Those who follow habit see the need themselves, so only what is decided has to give way.
+            if stock[resource] < least and missing > 0:
+                idle = [
+                    name for name, kind in decided.items() if not any(WORK[kind].effects.get(r, 0) > 0 for r in needed)
+                ]
+                for name in random.sample(idle, min(missing, len(idle))):
+                    del decided[name]
+        return decided
+
+    @staticmethod
+    def _can_work(agent: Any) -> bool:
+        return agent.age >= 6 and agent.energy >= 0.2 and agent.health >= 0.25
+
+    def _possible(self, kind: str, stock: Dict[str, float]) -> bool:
+        return self.civilisation.possible(kind) and all(
+            amount >= 0 or stock.get(resource, 0) >= -amount for resource, amount in WORK[kind].effects.items()
+        )
 
     def _choose_work(
         self,
@@ -308,7 +351,7 @@ class DailyLife:
                 score -= 0.6
             score -= 0.35 * busy[kind]  # people spread out over what there is to do
             scores[kind] = score
-        scores["rest"] = 2.5 if agent.energy < 0.2 or agent.health < 0.25 else 0.2
+        scores["rest"] = 0.2 if self._can_work(agent) else 2.5
         return max(scores, key=scores.get)
 
     def _share_and_recover(self, people: List[Any]) -> None:
@@ -330,6 +373,8 @@ class DailyLife:
     def _meet(self, world: Any, people: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
         """Pair people up. Close friends and outgoing people find each other more often."""
         free = sorted(self._talkers(people, hours), key=lambda agent: -trait(agent, "extraversion") - random.random())
+        if hours == MIDDAY_TALK:
+            self._meet_as_planned(world, free, hours, worked)
         while free:
             speaker = free.pop(0)
             if not free or (random.random() > 0.55 + 0.45 * trait(speaker, "extraversion")):
@@ -337,9 +382,27 @@ class DailyLife:
                 continue
             partner = max(free, key=lambda other: closeness(speaker, other) + random.random())
             free.remove(partner)
-            together = speaker.location == partner.location
-            location = speaker.location if together else "village_center"
-            self._talk(world, [speaker, partner], location, hours, worked)
+            self._talk_where_they_are(world, speaker, partner, hours, worked)
+
+    def _meet_as_planned(self, world: Any, free: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
+        """Whoever decided to look for someone finds them, unless somebody else was faster."""
+        wishes = {agent.name: self.plans[agent.name].meet for agent in free if agent.name in self.plans}
+        for agent in [agent for agent in free if wishes.get(agent.name) == "nobody"]:
+            free.remove(agent)
+            self._rest(agent, hours)
+        by_name = {agent.name: agent for agent in free}
+        # Those who look for each other come first.
+        for seeker in sorted(free, key=lambda agent: wishes.get(wishes.get(agent.name)) != agent.name):
+            sought = by_name.get(wishes.get(seeker.name))
+            if seeker in free and sought in free:
+                free.remove(seeker)
+                free.remove(sought)
+                self._talk_where_they_are(world, seeker, sought, hours, worked)
+
+    def _talk_where_they_are(
+        self, world: Any, a: Any, b: Any, hours: Tuple[float, float], worked: Dict[str, str]
+    ) -> None:
+        self._talk(world, [a, b], a.location if a.location == b.location else "village_center", hours, worked)
 
     def _rest(self, agent: Any, hours: Tuple[float, float]) -> None:
         agent.location = "village_center"
@@ -382,17 +445,58 @@ class DailyLife:
             agent.location = "village_center" if group else location
             self.activities.append(Activity(agent.name, "talk", location, *hours, "", talk.id))
 
-    def _let_model_write(self, world: Any, people: List[Any]) -> Dict[str, WrittenTalk]:
-        """The talks as a language model wrote them. Without a model, or if it fails, the composed lines stay."""
-        self.model, self.model_problem = None, None
+    # What a language model adds
+
+    @staticmethod
+    def _model_of(people: List[Any]) -> Optional[Any]:
         providers = [agent.brain.provider for agent in people]
-        provider = next((p for p in providers if not isinstance(p, MockLLMProvider)), None)
+        return next((p for p in providers if not isinstance(p, MockLLMProvider)), None)
+
+    def _let_model_decide(self, provider: Optional[Any], world: Any, people: List[Any]) -> bool:
+        """Have the model plan the day. Returns whether it can be reached, so that a dead line is not tried twice."""
+        self.plans, self.plan_problem = {}, None
+        self.model, self.model_problem = None, None
+        if provider is None:
+            return False
+        self.model = getattr(provider, "model", type(provider).__name__)
+        stock = stores(people)
+        work = {
+            kind: self.civilisation.manner(kind, work.does, work.did)[0]
+            for kind, work in WORK.items()
+            if self._possible(kind, stock)
+        }
+        try:
+            self.plans = plan_day(provider, world, people, work, stock, self.civilisation)
+        except ModelError as problem:
+            self.plan_problem = str(problem)
+            print(f"⚠️ {self.model} did not decide what people do today. {problem}")
+            if not isinstance(problem, UnusableAnswer):
+                self.model_problem = str(problem)
+                return False
+        by_name = {agent.name: agent for agent in people}
+        for name, plan in self.plans.items():
+            agent = by_name[name]
+            if plan.thought:
+                agent.memory.store_memory(
+                    f"I thought: {plan.thought}", 0.5, agent.emotion, world.current_day, memory_type="reflection"
+                )
+            if plan.aim and world.current_day - self.aims_since.get(name, -DAYS_BETWEEN_AIMS) >= DAYS_BETWEEN_AIMS:
+                self.aims_since[name] = world.current_day
+                agent.goals = [plan.aim] + [goal for goal in agent.goals if goal != plan.aim][:4]
+                agent.current_goal = plan.aim
+                agent.memory.store_memory(
+                    f"From now on I want to {plan.aim}", 0.8, agent.emotion, world.current_day, memory_type="goal"
+                )
+        return True
+
+    def _let_model_write(self, provider: Optional[Any], world: Any, people: List[Any]) -> Dict[str, WrittenTalk]:
+        """The talks as a language model wrote them. Without a model, or if it fails, the composed lines stay."""
         talks = [talk for talk in self.conversations if len(talk.participants) > 1]
         if provider is None or not talks:
             return {}
-        self.model = getattr(provider, "model", type(provider).__name__)
+        thoughts = {name: plan.thought for name, plan in self.plans.items()}
         try:
-            written = write_day(provider, world, people, self.activities, talks, self.civilisation.describe())
+            written = write_day(provider, world, people, self.activities, talks, self.civilisation.describe(), thoughts)
         except ModelError as problem:
             self.model_problem = str(problem)
             print(f"⚠️ {self.model} did not write today's conversations. {problem}")
@@ -693,6 +797,11 @@ def relationship(agent: Any, other: Any) -> str:
 def closeness(agent: Any, other: Any) -> float:
     word = relationship(agent, other)
     return 0.8 if word in CLOSE else 0.3 if word in HOSTILE else 0.4
+
+
+def stores(people: List[Any]) -> Dict[str, float]:
+    """What the village has, from 0 for nothing to 1 for full stores."""
+    return {name: average(people, name) for name in ("food", "water", "shelter", "materials", "tools")}
 
 
 def average(people: List[Any], resource: str) -> float:

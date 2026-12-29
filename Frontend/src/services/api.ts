@@ -44,7 +44,14 @@ export interface SimulationState {
   /** Failures so far, by engine system */
   systemErrors: Record<string, number>;
   /** The language model that writes the talks, or null if they are composed; and why it failed today, if it did */
-  dialogue: { model: string | null; problem: string | null };
+  dialogue: {
+    /** Decides what people do and writes what they say; null without an API key */
+    model: string | null;
+    /** Why it did not write today's talks */
+    problem: string | null;
+    /** Why it did not decide today */
+    planProblem: string | null;
+  };
 }
 
 export interface Discovery {
@@ -72,6 +79,8 @@ export interface Agent {
   emotion: string;
   emotionIntensity: number;
   currentGoal: string | null;
+  /** What they thought this morning when they decided about their day */
+  thought: string | null;
   goals: string[];
   traits: string[];
   personality: Record<string, number>;

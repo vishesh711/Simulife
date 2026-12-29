@@ -110,6 +110,10 @@ class ModelError(Exception):
     """The language model could not be used. The message is fit to show to the user."""
 
 
+class UnusableAnswer(ModelError):
+    """The model did answer, but not in a way that can be used."""
+
+
 class OpenAIProvider(LLMProvider):
     """OpenAI, or any service that offers the same chat API at another base_url, such as a local Ollama."""
 

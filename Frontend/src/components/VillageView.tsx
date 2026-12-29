@@ -122,8 +122,14 @@ export const VillageView = () => {
         <p className="age">{live.state.civilisation.age}</p>
         {error && <p className="failure">Connection lost. Trying again…</p>}
         {live.state.saveProblem && <p className="failure">{live.state.saveProblem}</p>}
-        {live.state.dialogue.problem && (
-          <p className="failure">{live.state.dialogue.problem} People use simple lines today.</p>
+        {live.state.dialogue.problem ? (
+          <p className="failure">
+            {live.state.dialogue.problem} People {live.state.dialogue.planProblem && 'follow habit and '}use simple lines today.
+          </p>
+        ) : (
+          live.state.dialogue.planProblem && (
+            <p className="failure">{live.state.dialogue.planProblem} People follow habit today.</p>
+          )
         )}
       </div>
 

@@ -10,9 +10,9 @@ talk and whether it brought them closer.
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from ..agents.llm_integration import LLMProvider, ModelError
+from ..agents.llm_integration import LLMProvider, UnusableAnswer
 
 MAX_TOKENS = 4000
 MAX_LINES = 10
@@ -24,6 +24,7 @@ Below are the villagers and today's talks, in the order they happen. Write what 
 - Speak like real people: plain, short sentences, sometimes unfinished, funny, stubborn or evasive. No speeches.
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
+- What someone thought this morning may slip out, or be hidden.
 - Build on what they remember of each other. Do not repeat an earlier talk.
 - People know only what has already happened at that hour, and nothing about our time. No word or comparison from a later age.
 - Use only the villagers and facts given. Do not invent deaths, births, disasters or new people.
@@ -46,10 +47,16 @@ class WrittenTalk:
 
 
 def write_day(
-    provider: LLMProvider, world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str = ""
+    provider: LLMProvider,
+    world: Any,
+    people: List[Any],
+    activities: List[Any],
+    talks: List[Any],
+    way_of_life: str = "",
+    thoughts: Optional[Dict[str, str]] = None,
 ) -> Dict[str, WrittenTalk]:
     """The day's talks by conversation id. Talks the model got wrong are left out. Raises ModelError if all are."""
-    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life)}"
+    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life, thoughts or {})}"
     answer = parse_json(provider.generate_response(prompt, max_tokens=MAX_TOKENS, temperature=None))
     written = {}
     rows = answer.get("talks")
@@ -61,12 +68,12 @@ def write_day(
             if result:
                 written[talk.id] = result
     if not written:
-        raise ModelError("The model's answer could not be used.")
+        raise UnusableAnswer("The model's answer could not be used.")
     return written
 
 
 def describe_day(
-    world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str = ""
+    world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str, thoughts: Dict[str, str]
 ) -> str:
     recent = [event.description for event in world.events if event.day >= world.current_day - 3][-3:]
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
@@ -74,7 +81,7 @@ def describe_day(
         parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
     parts.append("\nVILLAGERS")
-    parts += [describe_person(agent, activities) for agent in people]
+    parts += [describe_person(agent, activities, thoughts) for agent in people]
     parts.append("\nTALKS")
     by_name = {agent.name: agent for agent in people}
     for number, talk in enumerate(talks, 1):
@@ -87,18 +94,24 @@ def describe_day(
     return "\n".join(parts)
 
 
-def describe_person(agent: Any, activities: List[Any]) -> str:
+def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str]) -> str:
+    work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
+    thought = f' Thought this morning: "{thoughts[agent.name]}"' if thoughts.get(agent.name) else ""
+    return f"{describe_state(agent)} Today: {'; '.join(work) or 'nothing much'}.{thought}"
+
+
+def describe_state(agent: Any) -> str:
+    """Who someone is and how they are doing."""
     # Imported here because daily_life uses this module.
     from .daily_life import infinitive, relationship_word
 
-    work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
     bonds = [f"{name} ({relationship_word(value)})" for name, value in agent.relationships.items()]
     state = "ill or hurt" if agent.health < 0.4 else "weak" if agent.health < 0.7 else "healthy"
     tired = ", exhausted" if agent.energy < 0.3 else ""
     return (
         f"- {agent.name}, {agent.gender}, {agent.age}. {', '.join(agent.traits)}. "
         f"Feels {agent.emotion}, {state}{tired}. Wants to {infinitive(agent)}. "
-        f"Knows {', '.join(bonds) or 'nobody well'}. Today: {'; '.join(work) or 'nothing much'}."
+        f"Knows {', '.join(bonds) or 'nobody well'}."
     )
 
 
@@ -120,7 +133,7 @@ def parse_json(text: str) -> Dict[str, Any]:
     try:
         answer = json.loads(text[start : end + 1], strict=False)
     except ValueError:
-        raise ModelError("The model's answer could not be used.") from None
+        raise UnusableAnswer("The model's answer could not be used.") from None
     return answer if isinstance(answer, dict) else {}
 
 
