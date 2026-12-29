@@ -16,6 +16,39 @@ const howTheyGetOn = ({ name, visits, trades, promised, dispute }: VillageState[
   return visits ? `People walk over to ${name} and back.` : `Nobody has walked over to ${name} yet.`;
 };
 
+/** The animals around a village, and what its people have learned about them. */
+const Wild = ({ village }: { village: VillageState }) => {
+  const feared = village.animals.filter(({ name }) => name);
+  return (
+    <>
+      {village.sign && <p>{village.sign}.</p>}
+      {feared.length > 0 && (
+        <p>
+          People are afraid of {feared.map(({ name, species }) => `${name} the ${species}`).join(' and ')}.
+        </p>
+      )}
+      {village.vow && (
+        <p>
+          {village.vow.by} has sworn to hunt down {village.vow.name}
+          {village.vow.with.length > 1 && `, together with ${village.vow.with.filter((name) => name !== village.vow!.by).join(' and ')}`}.
+        </p>
+      )}
+      {village.lessons.length > 0 && <p>They have learned that {village.lessons.join('; that ')}.</p>}
+      <ul className="entries">
+        {[...village.precautions.map(({ day, text, by }) => ({ day, text, by })), ...village.dogs.map(({ day, name, owner }) => ({ day, text: `${name}, a tame wolf, stays with them`, by: owner }))].map(({ day, text, by }) => (
+          <li key={text}>
+            <span className="quiet">Day {day}</span>
+            <span>
+              {text}
+              <span className="quiet">: {by}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+};
+
 /** What has happened to these people so far. */
 export const Chronicle = ({ state, events, onClose }: Props) => {
   const { villages } = state;
@@ -27,6 +60,9 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
     .filter((discovery, index, all) => all.findIndex((other) => other.id === discovery.id && other.by === discovery.by) === index)
     .sort((a, b) => a.day - b.day);
   const together = villages.flatMap((village) => village.institutions.map((one) => ({ ...one, village: village.id })));
+  const wild = villages.filter(
+    ({ abandoned, sign, animals, lessons, precautions, dogs, vow }) => !abandoned && (sign || vow || animals.some(({ name }) => name) || lessons.length + precautions.length + dogs.length)
+  );
   const next = state.phases.find((phase) => phase.day === null);
   const failures = Object.entries(state.systemErrors);
   return (
@@ -131,6 +167,18 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {wild.length > 0 && (
+        <section>
+          <h3>The animals around them</h3>
+          {wild.map((village) => (
+            <div key={village.id} className="struggle">
+              {several && <p className="quiet">Around {placeOf(village.id)}</p>}
+              <Wild village={village} />
+            </div>
+          ))}
         </section>
       )}
 

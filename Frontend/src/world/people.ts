@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { Agent } from '@/services/api';
+import type { Agent, Wound } from '@/services/api';
+import { boundTo } from './fur';
 import { heightAt, SEAT_HEIGHT } from './layout';
 import { lerp, seededRandom, smoothstep } from './noise';
+import { Appearance, onArm, onLeg, Pictures, shapeOf, Weather } from './looks';
 import { Body, perform } from './poses';
 import type { Moment } from './schedule';
 
@@ -17,14 +19,17 @@ const modelFor = (agent: Agent) => {
   return agent.gender === 'female' ? 'woman' : 'man';
 };
 
-const sizeFor = (agent: Agent) => (agent.age < CHILDHOOD_ENDS && !FOUNDERS.has(agent.name) ? lerp(0.62, 1.12, smoothstep(1, 15, agent.age)) : 1);
+const sizeFor = (agent: Agent) => {
+  const tall = 1 + 0.055 * agent.look.height;
+  return agent.age < CHILDHOOD_ENDS && !FOUNDERS.has(agent.name) ? lerp(0.6, 1.12, smoothstep(1, 15, agent.age)) * tall : tall;
+};
+/** Small children have large heads. */
+const headFor = (agent: Agent) => (FOUNDERS.has(agent.name) ? 1 : lerp(1.22, 1, smoothstep(2, 14, agent.age)));
 
 /** Would this person look different now, having grown up a little? */
-export const outgrown = (before: Agent, now: Agent) => modelFor(before) !== modelFor(now) || sizeFor(before) !== sizeFor(now);
+export const outgrown = (before: Agent, now: Agent) => modelFor(before) !== modelFor(now) || sizeFor(before) !== sizeFor(now) || shapeOf(before) !== shapeOf(now);
 
 const seedOf = (name: string) => seededRandom([...name].reduce((sum, letter) => sum * 31 + letter.charCodeAt(0), 7) | 0);
-const HIDE = new THREE.Color('#73533a');
-const DYES = ['#ffffff', '#c98f6b', '#8fa3b8', '#a9b07c', '#b87f7f', '#d6bd84', '#8d9a94', '#a58bb0'];
 
 const wood = new THREE.MeshStandardMaterial({ color: '#6d4f33', roughness: 0.9 });
 const iron = new THREE.MeshStandardMaterial({ color: '#6c6e72', roughness: 0.45, metalness: 0.8 });
@@ -106,6 +111,13 @@ const TOOLS: Record<string, { hand: 'L' | 'R'; grip?: string; make: (blade: THRE
       part(new THREE.CylinderGeometry(0.003, 0.003, 1.27, 5).rotateX(Math.PI / 2).translate(0, 0.326, 0), paper),
     ],
   },
+  torch: {
+    hand: 'R',
+    make: () => [
+      handle(0.12, 0.5, 0.018),
+      part(new THREE.SphereGeometry(0.06, 10, 8).scale(1, 1, 1.9).translate(0, 0, 0.55), new THREE.MeshStandardMaterial({ color: '#2a0d04', emissive: '#ff8a35', emissiveIntensity: 7 })),
+    ],
+  },
   campfire: { hand: 'L', make: () => [part(new THREE.SphereGeometry(0.075, 14, 8, 0, 7, 1.57, 1.57).rotateX(Math.PI * 0.6).translate(0, -0.1, 0.07), wood)] },
   study: { hand: 'L', make: () => [part(new THREE.BoxGeometry(0.17, 0.025, 0.22).rotateX(-0.35 + Math.PI / 2).translate(-0.09, -0.1, 0.09), fired)] },
 };
@@ -128,123 +140,181 @@ const weave = () => {
   return texture;
 };
 
-/** Loads each body once and hands out copies. */
+/** Grain and wrinkles of a hide. */
+const leather = () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const pen = canvas.getContext('2d')!;
+  pen.fillStyle = '#909090';
+  pen.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    const light = 90 + Math.random() * 130;
+    pen.strokeStyle = `rgba(${light},${light},${light},0.35)`;
+    pen.beginPath();
+    const [x, y, turn] = [Math.random() * 128, Math.random() * 128, Math.random() * 7];
+    pen.moveTo(x, y);
+    pen.lineTo(x + Math.cos(turn) * 7, y + Math.sin(turn) * 7);
+    pen.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(9, 9);
+  return texture;
+};
+
+const FOLDER = `${import.meta.env.BASE_URL}world/people/`;
+
+/** Loads each body once and hands out people. */
 export class Wardrobe {
   private readonly models = new Map<string, Promise<THREE.Object3D>>();
-  private readonly cloth = weave();
+  private readonly textures = new Map<string, Promise<THREE.Texture>>();
+  private readonly pictures: Pictures;
 
-  constructor(private readonly loader: GLTFLoader) {}
+  constructor(private readonly loader: GLTFLoader) {
+    const picture = (name: string) => {
+      if (!this.textures.has(name)) {
+        this.textures.set(name, new THREE.TextureLoader().loadAsync(`${FOLDER}${name}.webp`).then((texture) => {
+          texture.flipY = false;
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 4;
+          return texture;
+        }));
+      }
+      return this.textures.get(name)!;
+    };
+    this.pictures = { old: picture, eyes: picture, weave: weave(), leather: leather() };
+  }
 
   async dress(agent: Agent) {
     const name = modelFor(agent);
     if (!this.models.has(name)) this.models.set(name, this.load(name));
     const body = clone(await this.models.get(name)!);
-    this.tellApart(body, agent.name, !FOUNDERS.has(agent.name));
-    return body;
-  }
-
-  /** Everyone owns their clothes. People who share a body also get their own colours. */
-  private tellApart(body: THREE.Object3D, name: string, shared: boolean) {
-    const pick = seedOf(name);
-    body.traverse((object) => {
-      const mesh = object as THREE.SkinnedMesh;
-      if (!mesh.isMesh) return;
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      if (material.name !== 'clothes' && material.name !== 'hair') return;
-      mesh.material = material.clone();
-      const color = (mesh.material as THREE.MeshStandardMaterial).color;
-      if (!shared) return;
-      if (material.name === 'clothes') color.multiply(new THREE.Color(DYES[Math.floor(pick() * DYES.length)]));
-      else color.multiplyScalar(lerp(0.5, 1.5, pick()));
-    });
+    return Appearance.of(body, agent, seedOf(agent.name), FOUNDERS.has(agent.name), this.pictures);
   }
 
   private async load(name: string) {
-    const { scene } = await this.loader.loadAsync(`${import.meta.env.BASE_URL}world/people/${name}.glb`);
+    const { scene } = await this.loader.loadAsync(`${FOLDER}${name}.glb`);
     scene.traverse((object) => {
       const mesh = object as THREE.SkinnedMesh;
       if (!mesh.isMesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
-      mesh.castShadow = !['brows', 'lashes', 'eyes', 'teeth'].includes(material.name);
+      mesh.castShadow = !['brows', 'lashes', 'eyes', 'teeth', 'beads', 'cord'].includes(material.name);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       material.envMapIntensity = material.name === 'eyes' ? 1 : 0.55;
-      if (material.name === 'clothes') {
-        material.bumpMap = this.cloth;
-        material.bumpScale = 1.2;
-      }
     });
     return scene;
   }
 }
 
+/** A hide to lie on. */
+const bed = () => {
+  const mat = part(new THREE.CapsuleGeometry(0.52, 1.1, 4, 18).rotateX(Math.PI / 2).scale(1, 0.05, 1).translate(0, 0.03, -0.02), hideCloth);
+  const pillow = part(new THREE.SphereGeometry(0.17, 14, 10).scale(1.3, 0.42, 0.8).translate(0, 0.08, -0.72), wicker);
+  const made = new THREE.Group();
+  made.add(mat, pillow);
+  return made;
+};
+
+const WALKS = new Set(['walk', 'run', 'back']);
+
 /** One villager: a body that follows the schedule. */
 export class Villager extends THREE.Group {
   readonly body: Body;
+  readonly hitbox: THREE.Mesh;
   private readonly seed: number;
   private readonly tools = new Map<string, THREE.Group>();
   private readonly size: number;
   private lookAside = 0;
+  private lookDown = 0;
   private settled = false;
+  private mat: THREE.Group | null = null;
+  private weather: Weather = { woven: false, cold: 0 };
+  private wounds: Wound[] = [];
+  private state = '';
 
-  constructor(readonly agent: Agent, readonly model: THREE.Object3D) {
+  constructor(public agent: Agent, readonly appearance: Appearance) {
     super();
     this.seed = seedOf(agent.name)();
-    this.body = new Body(model);
+    this.body = new Body(appearance.body);
     this.size = sizeFor(agent);
     this.scale.setScalar(this.size);
-    this.add(model);
+    this.body.bones.head.scale.setScalar(headFor(agent));
+    this.add(appearance.body);
     // An unseen, generous shape makes people easy to click.
-    const handleShape = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.2, 3, 8).translate(0, 0.95, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    handleShape.name = agent.name;
-    this.add(handleShape);
-    this.hitbox = handleShape;
-  }
-  readonly hitbox: THREE.Mesh;
-
-  /** Before people can weave, they wear hides. */
-  wear(woven: boolean) {
-    this.model.traverse((object) => {
-      const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (material?.name !== 'clothes') return;
-      material.userData.cloth ??= { map: material.map, color: material.color.clone() };
-      const { map, color } = material.userData.cloth;
-      material.map = woven ? map : null;
-      material.color.copy(woven ? color : HIDE).multiplyScalar(woven ? 1 : 0.65 + 0.7 * this.seed);
-      material.needsUpdate = true;
-    });
+    this.hitbox = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.2, 3, 8).translate(0, 0.95, 0), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    this.hitbox.name = agent.name;
+    this.add(this.hitbox);
+    boundTo(appearance.body, 0.9 * this.size, 1.6);
   }
 
-  update(moment: Moment, time: number, delta: number, speaking: boolean, attention: THREE.Vector3 | null, knows: ReadonlySet<string>) {
+  wear(agent: Agent, weather: Weather) {
+    this.agent = agent;
+    this.weather = weather;
+    this.state = '';
+  }
+
+  /** The day is known from its beginning, but nobody shows a wound before it happens, or a bandage before it is tied. */
+  private showWounds({ unhurt, progress }: Moment) {
+    const { wounds } = this.agent.look;
+    const today = Math.max(0, ...wounds.map(({ day }) => day));
+    this.wounds = unhurt ? wounds.filter(({ day }) => day < today) : wounds;
+    const state = `${unhurt} ${progress === undefined}`;
+    if (state === this.state) return;
+    this.state = state;
+    this.appearance.wear(this.agent, this.weather, this.wounds, progress === undefined);
+  }
+
+  update(moment: Moment, time: number, delta: number, speaking: boolean, attention: THREE.Vector3 | null, knows: ReadonlySet<string>, away: number) {
     this.visible = moment.doing !== 'sleep';
     if (!this.visible) {
       this.settled = false;
       return;
     }
-    const y = heightAt(moment.x, moment.z);
+    this.showWounds(moment);
+    const y = heightAt(moment.x, moment.z) + (moment.up ?? 0);
     const jump = !this.settled || Math.hypot(moment.x - this.position.x, moment.z - this.position.z) > 3;
     this.position.set(moment.x, y, moment.z);
     let turn = moment.heading - this.rotation.y;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     this.rotation.y += turn * (jump ? 1 : 1 - Math.exp(-delta * 7));
 
-    let aside = 0;
+    let [aside, down] = [0, 0];
     if (attention) {
       aside = Math.atan2(attention.x - moment.x, attention.z - moment.z) - this.rotation.y;
       aside = Math.atan2(Math.sin(aside), Math.cos(aside));
       aside = Math.max(-1.1, Math.min(1.1, aside));
+      const eyes = y + this.body.headHeight * this.size;
+      down = Math.max(-0.6, Math.min(0.6, Math.atan2(eyes - attention.y, Math.max(0.5, Math.hypot(attention.x - moment.x, attention.z - moment.z)))));
     }
     this.lookAside += (aside - this.lookAside) * (1 - Math.exp(-delta * 4));
+    this.lookDown += (down - this.lookDown) * (1 - Math.exp(-delta * 4));
 
     const work = moment.doing === 'campfire' ? 'campfire' : moment.tool;
-    const inHand = work === 'study' && moment.doing === 'walk' ? null : toolFor(work, knows);
+    const inHand = work === 'study' && WALKS.has(moment.doing) ? null : toolFor(work, knows);
     this.take(inHand, bladeOf(knows));
+    this.lieDown(moment.doing === 'lie');
+    // From afar, nobody sees whether a face moves.
+    const { health, energy, emotion, age } = this.agent;
+    const hurts = (on: typeof onArm) => Math.max(0, ...this.wounds.filter((wound) => !wound.healed && wound.depth > 1 && on(wound)).map(({ left }) => left));
     perform(this.body, {
-      doing: moment.doing, time, walked: moment.walked / this.size, seed: this.seed, speaking, lookAside: this.lookAside,
-      seat: SEAT_HEIGHT / this.size, carrying: inHand,
+      doing: moment.doing, time, walked: moment.walked / this.size, seed: this.seed, speaking, lookAside: this.lookAside, lookDown: this.lookDown,
+      seat: SEAT_HEIGHT / this.size, carrying: inHand, emotion, age, limp: Math.min(1, hurts(onLeg) * 1.2), armHurts: hurts(onArm) > 0.3 ? 1 : 0,
+      cold: this.weather.cold, tired: Math.max(0, 1 - Math.min(health, energy + 25) / 60), progress: moment.progress ?? 0,
     });
-    this.body.apply(jump ? 1 : 1 - Math.exp(-delta * (moment.doing === 'walk' ? 16 : 11)), inHand ? TOOLS[inHand].grip ?? TOOLS[inHand].hand : '');
+    this.body.apply(jump ? 1 : 1 - Math.exp(-delta * (WALKS.has(moment.doing) ? 16 : 10)), inHand ? TOOLS[inHand].grip ?? TOOLS[inHand].hand : '', delta);
+    if (away < 25) this.appearance.move(this.body.face);
+    this.appearance.setDistance(away);
     this.settled = true;
+  }
+
+  private lieDown(lies: boolean) {
+    if (lies && !this.mat) this.add((this.mat = bed()));
+    if (this.mat) this.mat.visible = lies;
+  }
+
+  dispose() {
+    this.appearance.dispose();
   }
 
   /** The point just above the head, for the name and speech bubble. */

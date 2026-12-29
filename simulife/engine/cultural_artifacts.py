@@ -36,6 +36,9 @@ SUBJECTS = {
     "arrival": "the day {0} came over the mountains",
     "death": "the life of {0}",
     "grudge": "the quarrel of {0} and {1}",
+    "animal": "the day {0} stood before the animal",
+    "vow_kept": "how {0} kept the promise",
+    "tame_wolf": "{0} and the wolf that stayed",
     "founding": "the morning {0} left to start a new village",
 }
 TIMELESS = ["the great herds", "the first snow", "the night sky", "the hunt", "the river in flood", "the old ones"]

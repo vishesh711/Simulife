@@ -99,6 +99,7 @@ def describe_day(
     if circumstances and circumstances.stories:
         parts.append(f"They tell each other the {', the '.join(circumstances.stories)}.")
     parts += describe_community(circumstances)
+    parts += [f"TODAY at {clock(met.start)}: {met.story}" for met in (circumstances.encounters if circumstances else [])]
     parts.append("\nVILLAGERS")
     parts += [describe_person(agent, activities, thoughts, circumstances) for agent in people]
     parts.append("\nTALKS")
@@ -135,7 +136,7 @@ def describe_community(circumstances: Any) -> List[str]:
         return []
     parts = [f"This is {circumstances.village}."] if circumstances.village else []
     parts += [f"People here have {', '.join(circumstances.customs)}."] if circumstances.customs else []
-    return parts + circumstances.neighbours
+    return parts + circumstances.dangers + circumstances.neighbours
 
 
 # What sets a talk off, for {a} and {b}. By the fire {a} and {b} are two of those present.
@@ -171,6 +172,11 @@ def spark(talk: Any, activities: List[Any], circumstances: Any = None, used: Opt
         asking = talk.occasion in ("asking", "help", "child") and circumstances.asking_between(*talk.participants)
         if occasion or asking:
             return (occasion or asking).spark
+    met = circumstances and next(
+        (one for one in circumstances.encounters if one.end <= talk.start and {p["name"] for p in one.people} & set(talk.participants)), None
+    )
+    if met:
+        return f"{met.news}, only a while ago. They cannot talk about anything else: what each of them did, what they felt, what comes next."
     a, b = random.sample(talk.participants, 2)
     used = [] if used is None else used
     choice = random.choice([idea for idea in SPARKS[talk.tone] if idea not in used] or SPARKS[talk.tone])

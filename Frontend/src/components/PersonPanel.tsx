@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import type { Agent, Struggle } from '@/services/api';
+import type { Agent, Struggle, Wound } from '@/services/api';
 
 const Level = ({ label, value }: { label: string; value: number }) => (
   <div className="level">
@@ -40,6 +40,10 @@ const Tries = ({ of }: { of: Struggle }) => (
   </ul>
 );
 
+const DEPTHS = ['', 'light', 'deep', 'terrible'];
+const howItHeals = ({ tended_by, inflamed, left }: Wound) =>
+  [tended_by ? `${tended_by} looks after it.` : 'Nobody looks after it.', inflamed ? 'It is inflamed.' : left < 0.35 && 'It has almost healed.'].filter(Boolean).join(' ');
+
 interface Props {
   agent: Agent;
   doing: string;
@@ -71,6 +75,13 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
     </header>
 
     <p className="person-doing">{doing}</p>
+    {agent.look.wounds
+      .filter((wound) => !wound.healed)
+      .map((wound) => (
+        <p key={`${wound.day}${wound.where}`} className="failure">
+          Has a {DEPTHS[wound.depth]} {wound.kind} on the {wound.where} from {wound.by}, since day {wound.day}. {howItHeals(wound)}
+        </p>
+      ))}
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
     {agent.childWish && (
@@ -96,6 +107,10 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
     )}
     {agent.keepsUp.length > 0 && <p>Keeps up {agent.keepsUp.join(' and ')}.</p>}
     <p className="quiet">{agent.traits.join(', ')}</p>
+    <p className="quiet">
+      {agent.name} is {agent.look.words}
+      {agent.look.trophies > 0 && `, and wears the teeth of ${agent.look.trophies === 1 ? 'an animal' : `${agent.look.trophies} animals`} they killed`}.
+    </p>
     {agent.quarrels.map((quarrel) => (
       <p key={quarrel.with} className="failure">
         Quarrels with {quarrel.with} over {quarrel.over}.

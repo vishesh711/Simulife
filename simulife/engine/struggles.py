@@ -15,6 +15,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from .beasts import BY
 from .civilisation import DISCOVERIES
 from .daily_life import (
     CLOSE,
@@ -370,6 +371,24 @@ class Struggles:
                 "If I am very quiet, they forget that I am here and say interesting things.",
                 "I found something under a stone, and I am not telling anyone.",
             ]
+        wild = engine.wild_animals
+        wound, fears = wild.open_wound(agent.name), wild.dread.get(agent.name, {})
+        worst = max(fears, key=fears.get, default=None)
+        if wound and wound.depth > 1:
+            return [
+                f"It throbs. The {wound.where} has a heart of its own now.",
+                "I am lying here, and outside they are doing my work.",
+                "When I close my eyes, it comes at me again.",
+            ]
+        afraid = []
+        if worst and fears[worst] > 0.35:
+            afraid = [
+                "Every branch that moves has teeth.",
+                f"I walk like somebody who listens. Since {BY[worst]} I cannot walk any other way.",
+                f"I dreamed of {BY[worst]} again. In the dream I was slower.",
+            ]
+        elif village_sign := wild.signs.get(agent.whereabouts):
+            afraid = [f"{village_sign}. Nobody says it, but everybody walks a little faster."]
         near = [n for n, word in agent.relationships.items() if n in living and relationship_word(word) in CLOSE]
         children = [n for n in agent.family.get("children", []) if n in living and living[n].age < ADULT]
         partner = agent.romantic_partner if agent.romantic_partner in living else None
@@ -379,6 +398,7 @@ class Struggles:
             "summer": ["Such long evenings. I do not want to sleep through a single one."],
             "autumn": ["The light has changed. What have we forgotten to do before the cold?"],
         }.get(world.season, [])
+        thoughts += afraid * 2
         if children:
             thoughts += [
                 f"{random.choice(children)} grows so fast. Was I ever that small?",
@@ -779,6 +799,12 @@ class Struggles:
         one = Struggle(kind, about, agent.name, agent.village, question, because, day, day + random.randint(*wait))
         self.open.append(one)
         return one
+
+    def begin_asking_themselves(self, what: str, agent: Any, day: int) -> None:
+        """Something happened that makes somebody wonder about who they are."""
+        open_ones = [one for one in self.of(agent.name) if not one.of_the_heart]
+        if not open_ones and agent.age >= 9 and day >= self.rest_until.get(f"{agent.name} self {what}", 0):
+            self.begin("self", what, agent, SELF[what].question, SELF[what].because, day)
 
     def _wonder(self, agent: Any, engine: Any, living: Dict[str, Any], day: int, news: List[Dict[str, Any]]) -> None:
         mine_now = self.of(agent.name)

@@ -106,6 +106,17 @@ export interface VillageState {
   /** How many of its people died */
   stones: number;
   neighbours: { name: string; visits: number; trades: number; promised: boolean; dispute: string | null }[];
+  /** The wild animals around, and where they are today */
+  animals: { id: number; species: Species; text: string; name: string | null; count: number; cubs: number; place: string }[];
+  /** What people noticed this morning, such as tracks */
+  sign: string | null;
+  /** What they know by now about animals */
+  lessons: string[];
+  /** What they do to be safe: "together", "fires" or "fence" */
+  precautions: { kind: string; by: string; day: number; text: string }[];
+  dogs: { name: string; owner: string; day: number }[];
+  /** Who swore to go after which animal, and with whom */
+  vow: { by: string; name: string; with: string[] } | null;
 }
 
 /** One part of the village's way, such as "Families", with what has to happen first */
@@ -139,6 +150,7 @@ export interface Agent {
   /** The village they sleep in, if it is not their own */
   guestOf: number | null;
   groups: string[];
+  look: Look;
   health: number;
   energy: number;
   lifeSatisfaction: number;
@@ -184,6 +196,45 @@ export interface SimulationEvent {
   location: string;
 }
 
+export interface Wound {
+  /** Such as "bite" */
+  kind: string;
+  where: string;
+  by: string;
+  day: number;
+  /** 1 is a scratch, 3 can kill */
+  depth: number;
+  /** How much still has to heal, from 1 to 0 */
+  left: number;
+  healed: boolean;
+  fresh: boolean;
+  inflamed: boolean;
+  tended_by: string;
+}
+
+/** What someone looks like today. Numbers run from -1 or 0 to 1. */
+export interface Look {
+  /** Fits after "Lara is" */
+  words: string;
+  features: Record<string, number>;
+  south: number;
+  east: number;
+  skin: string;
+  hair: string;
+  eyes: string;
+  height: number;
+  build: number;
+  strength: number;
+  freckles: number;
+  curls: number;
+  bald: number;
+  beard: number;
+  old: number;
+  expecting: number;
+  wounds: Wound[];
+  trophies: number;
+}
+
 /** Hours run from 6 at dawn to 22 at night. */
 export interface Activity {
   agent: string;
@@ -196,7 +247,34 @@ export interface Activity {
   village: number;
   /** The village they walked here from, or null */
   came_from: number | null;
+  /** Who is being looked after, or null */
+  whom: string | null;
 }
+
+/** People and animals meeting, from the first twig that breaks to the end. */
+export interface Encounter {
+  id: string;
+  village: number;
+  animal: Species;
+  /** Such as "three wolves" */
+  text: string;
+  /** What people call this one, or empty */
+  name: string;
+  count: number;
+  cubs: number;
+  place: string;
+  start: number;
+  end: number;
+  /** The one it began with first */
+  people: { name: string; did: string; hurt: boolean; wound: string | null; for: string | null }[];
+  ending: 'passed' | 'driven off' | 'hurt' | 'killed' | 'raid';
+  killer: string;
+  calls: { speaker: string; text: string }[];
+  story: string;
+  news: string;
+}
+
+export type Species = 'wolf' | 'bear' | 'lion' | 'boar' | 'snake';
 
 export interface Conversation {
   id: string;
@@ -216,6 +294,7 @@ export interface Day {
   day: number;
   activities: Activity[];
   conversations: Conversation[];
+  encounters: Encounter[];
 }
 
 export interface Wellbeing {

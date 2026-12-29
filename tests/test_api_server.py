@@ -121,7 +121,7 @@ def test_failed_day_pauses_and_can_be_tried_again(serve):
 
 def test_day_shows_what_the_engine_played_out(serve):
     client, runner = serve(api_server.create_engine)
-    assert client.get("/api/day").json() == {"day": 0, "activities": [], "conversations": []}
+    assert client.get("/api/day").json() == {"day": 0, "activities": [], "conversations": [], "encounters": []}
     client.post("/api/control/step")
     day = client.get("/api/day").json()
     assert day["day"] == 1

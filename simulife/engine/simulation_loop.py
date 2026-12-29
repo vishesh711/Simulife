@@ -31,7 +31,7 @@ from .group_dynamics import GroupDynamicsSystem
 # Phase 6: Technology and Innovation Systems
 from .technology_system import TechnologySystem
 # Phase 7: Population Dynamics Systems
-from .mortality_system import MortalitySystem
+from .mortality_system import DeathCause, MortalitySystem
 from .genetic_disease_system import GeneticDiseaseSystem
 from .population_pressure_system import PopulationPressureSystem
 from .population_dynamics import PopulationDynamicsSystem
@@ -49,6 +49,8 @@ from .emotional_complexity_system import EmotionalComplexitySystem
 from . import community
 from .settlements import Settlements
 from .undertakings import Undertakings
+from .wild_animals import WildAnimals
+from .appearances import Appearances
 from .institutions import Institutions
 from .neighbours import Neighbours
 from .purposes import Purposes
@@ -71,6 +73,8 @@ NEWER_SYSTEMS = {
     "struggles": Struggles,
     "households": Households,
     "memorable_days": MemorableDays,
+    "wild_animals": WildAnimals,
+    "appearances": Appearances,
 }
 
 
@@ -143,6 +147,9 @@ class SimulationEngine:
         self.struggles = Struggles()
         self.households = Households()
         self.memorable_days = MemorableDays()
+        self.wild_animals = WildAnimals()
+        self.appearances = Appearances()
+        self.daily_life.wild = self.wild_animals
         
         # Initialize Phase Detection System
         self.phases = Phases()
@@ -245,10 +252,19 @@ class SimulationEngine:
         return [one.by for one in self.struggles.open if one.kind == "love" and one.by in tried
                 and one.idea and tried[one.by].first == one.idea.text]
 
+    def _lose_to_wounds(self, name: str) -> None:
+        """Somebody did not live through the night after what an animal did to them."""
+        agent = self._living()[name]
+        by = self.wild_animals.wounds_of(name)[-1].by
+        self.mortality_system._process_death(
+            agent, {"cause": DeathCause.ACCIDENT.value, "circumstances": f"died of the wounds from {by}"}, self.world.current_day
+        )
+        self._mourn({"agent": name, "age": agent.age, "of": f"of the wounds from {by}"})
+
     def _mourn(self, death: Dict[str, Any]) -> None:
         """The village hears of a death, and those who were close grieve."""
         gone = next(agent for agent in self.agents if agent.name == death["agent"])
-        self._announce([gone.name], "death", f"{gone.name} died at the age of {death['age']}", 1.0)
+        self._announce([gone.name], "death", f"{gone.name} died{' ' + death['of'] if 'of' in death else ''} at the age of {death['age']}", 1.0)
         self.stats["agent_deaths"] += 1
         for agent in self._living().values():
             word = relationship(agent, gone)
@@ -364,6 +380,9 @@ class SimulationEngine:
                 for agent in self.agents:
                     self.resource_system.initialize_agent_resources(agent)
                     agent.memory.today = self.world.current_day
+                for name in self.wild_animals.dawn(self):
+                    self._lose_to_wounds(name)
+                self.daily_life.wild = self.wild_animals
                 self.daily_life.all_circumstances = community.morning(self)
                 interactions = self.daily_life.live_day(self.world, self.agents)
                 for discovery in self.daily_life.discoveries:
@@ -1148,6 +1167,7 @@ class SimulationEngine:
         if "settlements" not in state:
             self.settlements = Settlements(self.civilisation)
         self.daily_life.settlements, self.daily_life.neighbours = self.settlements, self.neighbours
+        self.daily_life.wild = self.wild_animals
 
     def save_simulation(self, save_name: str) -> None:
         """Save the complete world: every person, memory and system."""

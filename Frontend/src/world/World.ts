@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Agent, SimulationState } from '@/services/api';
+import { Animals } from './animals';
 import { Film } from './film';
 import { FIRE, heightAt, inWorld, SITES, siteAt } from './layout';
 import { Forest, Meadow, wind } from './nature';
@@ -57,11 +58,13 @@ export class World {
   private readonly villages: Village[] = [];
   /** Lights the village one looks at. A fixed number of lights keeps the materials as they are. */
   private readonly fireLight = new THREE.PointLight('#ff9d55', 0, 26, 1.7);
+  private readonly torchLight = new THREE.PointLight('#ff9d55', 0, 14, 1.7);
   /** The village one looks at, and the one closest to the view right now */
   private watched = 0;
   private stage = 0;
   private journey: { eye: THREE.Vector3; target: THREE.Vector3; passed: number } | null = null;
   private wardrobe!: Wardrobe;
+  private animals!: Animals;
   private readonly fire = new THREE.Vector3(FIRE.x, heightAt(FIRE.x, FIRE.z) + 0.7, FIRE.z);
   private live: Live | null = null;
   private selected: string | null = null;
@@ -128,11 +131,12 @@ export class World {
       ...['grass', 'flower_white', 'flower_blue', 'flower_yellow'].map((name) => loader.loadAsync(`${nature}${name}.glb`)),
     ] as const);
     this.wardrobe = new Wardrobe(loader);
+    this.animals = new Animals(loader);
     this.terrain = new Terrain({ grass, dirt, dirtNormal });
     this.meadow = new Meadow(blades, flowers);
     this.forest = new Forest(this.renderer);
     for (const small of [this.meadow, this.weather]) small.traverse((object) => object.layers.set(NOT_MIRRORED));
-    this.scene.add(this.terrain, this.meadow, this.forest, this.fireLight);
+    this.scene.add(this.terrain, this.meadow, this.forest, this.fireLight, this.torchLight, this.animals);
     this.setStage(0);
   }
 
@@ -148,12 +152,12 @@ export class World {
     await Promise.all(
       live.agents.map(async (agent) => {
         const current = this.villagers.get(agent.name);
-        if (current && !outgrown(current.agent, agent)) return;
-        const model = await this.wardrobe.dress(agent);
+        if (current && !outgrown(current.agent, agent)) return current.wear(agent, this.weatherFor(agent));
+        const appearance = await this.wardrobe.dress(agent);
         if (this.villagers.get(agent.name) !== current) return;
         if (current) this.remove(agent.name);
-        const villager = new Villager(agent, model);
-        villager.wear(this.knownTo(agent).has('weaving'));
+        const villager = new Villager(agent, appearance);
+        villager.wear(agent, this.weatherFor(agent));
         this.villagers.set(agent.name, villager);
         this.scene.add(villager);
       })
@@ -172,6 +176,12 @@ export class World {
 
   private knownTo(agent: Agent) {
     return this.live?.knows[agent.guestOf ?? agent.village] ?? new Set<string>();
+  }
+
+  private weatherFor(agent: Agent) {
+    const { season, weather } = this.live!.state;
+    const cold = season === 'winter' || weather === 'snowy' || weather === 'icy' ? 1 : season === 'autumn' ? 0.55 : season === 'spring' ? 0.25 : 0;
+    return { woven: this.knownTo(agent).has('weaving'), cold };
   }
 
   /** Brings the meadow, the full trees and the firelight to the village closest to the view. */
@@ -222,6 +232,7 @@ export class World {
       const line = talk.lines[LiveDay.lineAt(talk, hour)];
       if (line) speakers.set(line.speaker, line.text);
     }
+    for (const { speaker, text } of live.day.callsAt(hour)) speakers.set(speaker, text);
     for (const [name, villager] of this.villagers) {
       const moment = moments.get(name);
       if (!moment) {
@@ -229,8 +240,9 @@ export class World {
         continue;
       }
       const speaking = speakers.has(name) && (moment.doing === 'talk' || moment.doing === 'campfire');
-      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers), live.knows[moment.village] ?? new Set());
+      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers), live.knows[moment.village] ?? new Set(), villager.position.distanceTo(this.camera.position));
     }
+    this.stirAnimals(live, hour, time, delta);
 
     this.moveCamera(delta);
     const stage = siteAt(this.controls.target.z);
@@ -243,6 +255,9 @@ export class World {
       if (site === this.stage) this.fireLight.intensity = glow;
     });
     if (!this.villages[this.stage]) this.fireLight.intensity = 0;
+    const watcher = [...moments].find(([, { tool }]) => tool === 'torch');
+    this.torchLight.intensity = watcher ? 13 + 2 * Math.sin(time * 13) + 1 * Math.sin(time * 23) : 0;
+    if (watcher) this.torchLight.position.copy(this.villagers.get(watcher[0])!.position).add(new THREE.Vector3(0, 2.2, 0));
     if (Math.abs(hour - this.reflectedHour) > 0.35) this.reflect(hour);
     // Shadows move slowly enough to redraw them every other frame.
     this.renderer.shadowMap.needsUpdate = this.frames++ % 2 === 0;
@@ -253,20 +268,31 @@ export class World {
 
   /** People look at whoever is talking to them. */
   private attentionOf(name: string, moment: Moment, speakers: Map<string, string>) {
+    const { watches } = moment;
+    if (watches) return 'beast' in watches ? this.animals.headOf(watches.beast) : this.villagers.get(watches.person)?.position ?? null;
     if (!moment.talk) return null;
     const others = moment.talk.participants.filter((other) => other !== name);
     const speaker = others.find((other) => speakers.has(other)) ?? (moment.doing === 'talk' ? others[0] : undefined);
-    return (speaker && this.villagers.get(speaker)?.position) || null;
+    const villager = speaker && this.villagers.get(speaker);
+    return villager ? villager.body.bones.head.getWorldPosition(new THREE.Vector3()) : null;
+  }
+
+  private stirAnimals({ day, state, knows }: Live, hour: number, time: number, delta: number) {
+    const village = state.villages[this.stage];
+    this.animals.update(day.beastsAt(hour), {
+      village, site: this.stage, herds: Boolean(village && !village.abandoned && knows[this.stage]?.has('herding')),
+      owners: new Map([...this.villagers].map(([name, { position, visible, rotation }]) => [name, { position, visible, heading: rotation.y }])),
+    }, hour, time, delta, this.camera.position);
   }
 
   /** Shows what people have found out and built so far, and where they live. */
   private advance({ state, knows }: Live) {
-    const progress = JSON.stringify(state.villages.map(({ id, civilisation, abandoned, stones, institutions }) => [
-      id, civilisation.homes, [...knows[id]], abandoned, institutions.some(({ kind }) => kind === 'stones') ? Math.max(1, stones) : 0,
+    const progress = JSON.stringify(state.villages.map(({ id, civilisation, abandoned, stones, institutions, precautions }) => [
+      id, civilisation.homes, [...knows[id]], abandoned, institutions.some(({ kind }) => kind === 'stones') ? Math.max(1, stones) : 0, precautions.map(({ kind }) => kind),
     ]));
     if (progress === this.progress) return;
     this.progress = progress;
-    for (const { id, civilisation, abandoned, stones, institutions } of state.villages) {
+    for (const { id, civilisation, abandoned, stones, institutions, precautions } of state.villages) {
       if (!this.villages[id]) {
         this.villages[id] = new Village(id);
         this.scene.add(this.villages[id]);
@@ -274,12 +300,14 @@ export class World {
         this.surroundings = '';
       }
       const remembered = institutions.some(({ kind }) => kind === 'stones');
-      this.villages[id].show({ knows: knows[id], homes: civilisation.homes, abandoned, stones: remembered ? Math.max(1, stones) : 0 });
+      const does = (what: string) => precautions.some(({ kind }) => kind === what);
+      this.villages[id].show({
+        knows: knows[id], homes: civilisation.homes, abandoned, stones: remembered ? Math.max(1, stones) : 0, nightFires: does('fires'), fence: does('fence'),
+      });
     }
     // Another world may have fewer villages.
     this.villages.forEach((village, id) => (village.visible = id < state.villages.length));
     this.showField();
-    for (const agent of this.live!.agents) this.villagers.get(agent.name)?.wear(this.knownTo(agent).has('weaving'));
   }
 
   private dressForSeason({ season, weather }: SimulationState) {
@@ -399,8 +427,8 @@ export class World {
       const y = ((1 - point.y) / 2) * clientHeight;
       label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
       label.style.zIndex = String(1000 - Math.round(away * 10));
-      const doing = moments.get(name)?.doing;
-      const words = doing === 'talk' || doing === 'campfire' ? speakers.get(name) ?? '' : '';
+      const moment = moments.get(name);
+      const words = moment && (moment.doing === 'talk' || moment.doing === 'campfire' || moment.progress !== undefined) ? speakers.get(name) ?? '' : '';
       const bubble = label.firstElementChild as HTMLParagraphElement;
       if (bubble.textContent !== words) bubble.textContent = words;
       label.classList.toggle('is-selected', name === this.selected);
@@ -411,6 +439,7 @@ export class World {
   private remove(name: string) {
     const villager = this.villagers.get(name)!;
     this.scene.remove(villager);
+    villager.dispose();
     this.villagers.delete(name);
     this.labels.get(name)?.remove();
     this.labels.delete(name);

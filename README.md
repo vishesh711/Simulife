@@ -153,6 +153,23 @@ Click a person to see what is on their mind, every try and what came of it. The 
 Click a person to see what they are known for, whom they quarrel with and how life changed them. The Chronicle lists
 what the villages have made.
 
+### The animals around them
+
+Wolves, bears, lions, wild boars and snakes live around every village, move with the seasons and get hungry.
+
+- **Meetings**: only people who are out there meet them. What someone does then depends on their character, their
+  fears and what the village has learned: stand, shout, throw, back away, run, freeze, climb, or step in front of
+  somebody they love. Running from wolves makes it worse, and so does shouting at a boar. Nobody knows that at first.
+- **Wounds**: a deep one keeps people in bed for weeks, with a healer beside them. It can turn hot, and it can kill.
+  Scars stay.
+- **What it does to people**: fear keeps them away from a place, courage changes how others see them, and an animal that
+  hurt somebody gets a name. Somebody may swear to hunt it down.
+- **What they do about it**: after enough has happened, they stop going out alone, keep fires burning all night, build
+  a fence of thorns, or raise a wolf cub.
+
+Everybody also looks like somebody. Children take after their parents, hair turns grey, a hungry winter shows, and
+clothes follow the season. Click a person to read what they look like.
+
 ### Let an AI model decide and speak for them
 
 Get a free API key for [Nemotron 3.5 Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) from

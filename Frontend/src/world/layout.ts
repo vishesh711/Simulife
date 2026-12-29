@@ -48,6 +48,8 @@ export const WELL: Point = { x: -6.5, z: -6.5 };
 export const BENCH: Point = { x: -8, z: 4.5 };
 export const TABLE: Point = { x: 7.5, z: 4.8 };
 export const STUMP: Point = { x: 21, z: -15 };
+/** A dead tree at the edge of the forest, where people climb when something is after them */
+export const OLD_TREE: Point = { x: 24.8, z: -17.4 };
 export const HIDE_RACK: Point = { x: -6.6, z: 8.2 };
 export const KILN: Point = { x: -10.4, z: 6.7 };
 export const FURNACE: Point = { x: -9.3, z: 9.4 };
@@ -212,6 +214,7 @@ const OBSTACLES: (Point & { radius: number })[] = [
   { ...BENCH, radius: 1.5 },
   { ...TABLE, radius: 1.4 },
   { ...STUMP, radius: 1.1 },
+  { ...OLD_TREE, radius: 0.9 },
   { ...KILN, radius: 1.3 },
   { ...FURNACE, radius: 1.1 },
   { ...HIDE_RACK, radius: 1.1 },
