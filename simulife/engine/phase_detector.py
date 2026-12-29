@@ -236,7 +236,7 @@ class MilestoneTracker:
                         milestone = Milestone(
                             name=milestone_name,
                             phase=self._get_milestone_phase(milestone_name),
-                            achieved_at=world_state.day if hasattr(world_state, 'day') else 0,
+                            achieved_at=getattr(world_state, 'current_day', 0),
                             participants=detection_result.get('participants', []),
                             description=self._generate_milestone_description(milestone_name, detection_result),
                             significance_score=self._calculate_significance(milestone_name),
@@ -963,7 +963,7 @@ class PhaseDetector:
                     return PhaseTransition(
                         from_phase=self.current_phase,
                         to_phase=candidate_phase,
-                        transition_time=world_state.day if hasattr(world_state, 'day') else 0,
+                        transition_time=getattr(world_state, 'current_day', 0),
                         trigger_milestones=new_milestones,
                         population_at_transition=len(agents),
                         confidence=confidence,

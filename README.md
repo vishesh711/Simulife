@@ -52,6 +52,33 @@ pip install -r requirements.txt
 python main.py --days 5
 ```
 
+Python 3.10 or newer is required. The first run downloads a small text-embedding model (about 90 MB), so it needs an internet connection.
+
+### Dashboard
+
+Start the server from the project folder:
+
+```bash
+python api_server.py
+```
+
+Then, in a second terminal (needs Node.js 18 or newer):
+
+```bash
+cd Frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. The simulation starts paused on day 0. Press **Start**, or **Step one day**.
+
+### Tests
+
+```bash
+pip install -e ".[dev]"
+python -m pytest
+```
+
 ## 📚 Documentation
 
 **New to SimuLife?** Check out our comprehensive documentation:

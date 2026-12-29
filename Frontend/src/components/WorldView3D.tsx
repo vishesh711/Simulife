@@ -1,31 +1,28 @@
 import { useRef, useState, useMemo } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Environment, Text, Sphere, Box, Cylinder, Plane } from '@react-three/drei';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, Html, Sphere, Cylinder } from '@react-three/drei';
 import { Button } from './ui/button';
-import { Badge } from './ui/badge';
 import { 
   Globe, 
-  RotateCcw, 
   Eye, 
   EyeOff,
   Pause,
-  Play,
-  Zap
+  Play
 } from 'lucide-react';
 import * as THREE from 'three';
+import type { Agent, MapLocation } from '@/services/api';
 
-interface Agent {
-  id: string;
-  name: string;
-  tribe: string;
-  position: { x: number; y: number };
-  status: string;
-  age: number;
-}
+const LOCATION_COLORS = ['#06b6d4', '#10b981', '#3b82f6', '#8b5cf6', '#f59e0b'];
+
+const locationColor = (locations: MapLocation[], id: string) =>
+  LOCATION_COLORS[locations.findIndex((l) => l.id === id) % LOCATION_COLORS.length] ?? '#94a3b8';
+
+// The server's map runs from 0 to 100; the terrain is 40 units wide.
+const toWorld = ({ x, y }: { x: number; y: number }) => [(x - 50) * 0.4, (y - 50) * 0.4];
 
 interface WorldView3DProps {
   agents: Agent[];
+  locations: MapLocation[];
   onAgentClick: (agent: Agent) => void;
   isRunning: boolean;
 }
@@ -205,7 +202,7 @@ function Mountains() {
 }
 
 // Enhanced Agent representation
-function AgentSphere({ agent, onClick }: { agent: Agent; onClick: () => void }) {
+function AgentSphere({ agent, color, onClick }: { agent: Agent; color: string; onClick: () => void }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
   
@@ -223,19 +220,7 @@ function AgentSphere({ agent, onClick }: { agent: Agent; onClick: () => void }) 
     }
   });
 
-  const getTribeColor = (tribe: string) => {
-    const colors = {
-      'Storm Tribe': '#06b6d4',
-      'River Tribe': '#3b82f6', 
-      'Hill Tribe': '#10b981',
-      'Rock Tribe': '#8b5cf6'
-    };
-    return colors[tribe as keyof typeof colors] || '#06b6d4';
-  };
-
-  // Convert 2D position to 3D world coordinates
-  const worldX = (agent.position.x - 50) * 0.4;
-  const worldZ = (agent.position.y - 50) * 0.4;
+  const [worldX, worldZ] = toWorld(agent.position);
 
   return (
     <group position={[worldX, 0, worldZ]}>
@@ -249,7 +234,7 @@ function AgentSphere({ agent, onClick }: { agent: Agent; onClick: () => void }) 
       >
         <sphereGeometry args={[0.4, 16, 16]} />
         <meshPhongMaterial 
-          color={getTribeColor(agent.tribe)}
+          color={color}
           shininess={100}
           transparent={true}
           opacity={0.9}
@@ -260,7 +245,7 @@ function AgentSphere({ agent, onClick }: { agent: Agent; onClick: () => void }) 
       <mesh scale={1.2}>
         <sphereGeometry args={[0.4, 16, 16]} />
         <meshBasicMaterial 
-          color={getTribeColor(agent.tribe)}
+          color={color}
           transparent={true}
           opacity={0.2}
         />
@@ -268,62 +253,42 @@ function AgentSphere({ agent, onClick }: { agent: Agent; onClick: () => void }) 
       
       {/* Floating name tag */}
       {hovered && (
-        <Text
-          position={[0, 2, 0]}
-          fontSize={0.3}
-          color="white"
-          anchorX="center"
-          anchorY="middle"
-        >
+        <Html position={[0, 1.4, 0]} center className="pointer-events-none whitespace-nowrap text-sm text-white">
           {agent.name}
-        </Text>
+        </Html>
       )}
-      
-      {/* Status indicator */}
-      <mesh position={[0, 1.2, 0]}>
-        <sphereGeometry args={[0.1, 8, 8]} />
-        <meshBasicMaterial color={agent.status === 'active' ? '#10b981' : '#ef4444'} />
-      </mesh>
     </group>
   );
 }
 
-// Tribal territories
-function Territories({ show }: { show: boolean }) {
-  if (!show) return null;
-  
-  const territories = useMemo(() => [
-    { tribe: 'Storm Tribe', center: [-8, 8], color: '#06b6d4', radius: 6 },
-    { tribe: 'River Tribe', center: [8, -8], color: '#3b82f6', radius: 5 },
-    { tribe: 'Hill Tribe', center: [-6, -10], color: '#10b981', radius: 5.5 },
-    { tribe: 'Rock Tribe', center: [10, 10], color: '#8b5cf6', radius: 4.5 }
-  ], []);
-
+// Rings marking each location
+function Locations({ locations }: { locations: MapLocation[] }) {
   return (
     <group>
-      {territories.map((territory, index) => (
-        <mesh
-          key={index}
-          position={[territory.center[0] * 0.4, -1.8, territory.center[1] * 0.4]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <ringGeometry args={[territory.radius * 0.4, territory.radius * 0.4 + 0.2, 32]} />
-          <meshBasicMaterial 
-            color={territory.color}
-            transparent={true}
-            opacity={0.3}
-          />
-        </mesh>
-      ))}
+      {locations.map((location) => {
+        const [x, z] = toWorld(location);
+        return (
+          <mesh key={location.id} position={[x, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[3, 3.2, 48]} />
+            <meshBasicMaterial
+              color={locationColor(locations, location.id)}
+              transparent={true}
+              opacity={0.6}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        );
+      })}
     </group>
   );
 }
 
 // Main scene
-function Scene({ agents, onAgentClick, showTerritories }: { 
+function Scene({ agents, locations, onAgentClick, showLocations }: { 
   agents: Agent[];
+  locations: MapLocation[];
   onAgentClick: (agent: Agent) => void;
-  showTerritories: boolean;
+  showLocations: boolean;
 }) {
   return (
     <>
@@ -349,21 +314,19 @@ function Scene({ agents, onAgentClick, showTerritories }: {
         castShadow
       />
 
-      {/* Environment */}
-      <Environment preset="sunset" />
-      
       {/* Enhanced terrain and features */}
       <EnhancedTerrain />
       <WaterFeatures />
       <Vegetation />
       <Mountains />
-      <Territories show={showTerritories} />
+      {showLocations && <Locations locations={locations} />}
 
       {/* Agents */}
       {agents.map(agent => (
         <AgentSphere
           key={agent.id}
           agent={agent}
+          color={locationColor(locations, agent.location)}
           onClick={() => onAgentClick(agent)}
         />
       ))}
@@ -382,8 +345,8 @@ function Scene({ agents, onAgentClick, showTerritories }: {
   );
 }
 
-export const WorldView3D = ({ agents, onAgentClick, isRunning }: WorldView3DProps) => {
-  const [showTerritories, setShowTerritories] = useState(true);
+export const WorldView3D = ({ agents, locations, onAgentClick, isRunning }: WorldView3DProps) => {
+  const [showLocations, setShowLocations] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [cameraMode, setCameraMode] = useState<'overview' | 'close'>('overview');
 
@@ -402,9 +365,10 @@ export const WorldView3D = ({ agents, onAgentClick, isRunning }: WorldView3DProp
         }}
       >
         <Scene 
-          agents={agents || []}
+          agents={agents}
+          locations={locations}
           onAgentClick={onAgentClick}
-          showTerritories={showTerritories}
+          showLocations={showLocations}
         />
         <OrbitControls 
           enablePan={true}
@@ -438,11 +402,11 @@ export const WorldView3D = ({ agents, onAgentClick, isRunning }: WorldView3DProp
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setShowTerritories(!showTerritories)}
+            onClick={() => setShowLocations(!showLocations)}
             className="w-full justify-start text-xs"
           >
-            {showTerritories ? <EyeOff className="w-3 h-3 mr-2" /> : <Eye className="w-3 h-3 mr-2" />}
-            {showTerritories ? 'Hide Territories' : 'Show Territories'}
+            {showLocations ? <EyeOff className="w-3 h-3 mr-2" /> : <Eye className="w-3 h-3 mr-2" />}
+            {showLocations ? 'Hide Locations' : 'Show Locations'}
           </Button>
           
           <Button
@@ -467,13 +431,7 @@ export const WorldView3D = ({ agents, onAgentClick, isRunning }: WorldView3DProp
         <div className="text-xs text-slate-300">
           <div className="flex justify-between">
             <span>Agents:</span>
-            <span className="font-mono">{agents?.length || 0}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Active:</span>
-            <span className="font-mono text-green-400">
-              {agents?.filter(a => a.status === 'active').length || 0}
-            </span>
+            <span className="font-mono">{agents.length}</span>
           </div>
         </div>
       </div>
@@ -488,22 +446,17 @@ export const WorldView3D = ({ agents, onAgentClick, isRunning }: WorldView3DProp
         </div>
       </div>
 
-      {/* Tribe Legend */}
+      {/* Location legend */}
       <div className="absolute bottom-4 right-4 glass-card p-3 max-w-[160px]">
-        <div className="text-xs font-medium text-white mb-2">Tribes</div>
+        <div className="text-xs font-medium text-white mb-2">Locations</div>
         <div className="space-y-1">
-          {[
-            { name: 'Storm Tribe', color: '#06b6d4' },
-            { name: 'River Tribe', color: '#3b82f6' },
-            { name: 'Hill Tribe', color: '#10b981' },
-            { name: 'Rock Tribe', color: '#8b5cf6' }
-          ].map((tribe) => (
-            <div key={tribe.name} className="flex items-center gap-2">
-              <div 
-                className="w-2 h-2 rounded-full" 
-                style={{ backgroundColor: tribe.color }}
+          {locations.map((location) => (
+            <div key={location.id} className="flex items-center gap-2">
+              <div
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: locationColor(locations, location.id) }}
               />
-              <span className="text-xs text-slate-300">{tribe.name}</span>
+              <span className="text-xs text-slate-300">{location.name}</span>
             </div>
           ))}
         </div>
