@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from ..agents.llm_integration import LLMProvider, UnusableAnswer
-from .dialogue_writer import describe_state, memories_of, one_line, parse_json
+from .dialogue_writer import describe_state, memories_of, one_line, parse_json, recent_events
 
 DECIDING_AGE = 6
 DAYS_BETWEEN_AIMS = 10
@@ -27,7 +27,7 @@ Decide as that person would, from their character, mood, aims, relationships and
 - Nobody does the same thing day after day without a reason. A strange idea is worth following.
 - "morning" and "afternoon" are one word each from the list of work. The ill and the exhausted should rest.
 - "meet" is the name of a villager they look for at noon, or "anyone", or "nobody" if they want to be alone.
-- "thought" is what they think to themselves about today, in the first person, at most 20 words, plain and concrete. It says why. People know nothing about our time.
+- "thought" is what they think to themselves about today, in the first person, 8 to 20 words. It says why, with a concrete detail, and does not just repeat their aim. People know nothing about our time.
 - "aim" is only for someone whose life has just changed direction: what they now want, starting with a verb, at most 8 words. Leave it out for nearly everyone.
 - Use only the people, work and facts given.
 
@@ -99,7 +99,7 @@ def word(value: Any) -> str:
 def describe_morning(
     world: Any, people: List[Any], work: Dict[str, str], stock: Dict[str, float], civilisation: Any
 ) -> str:
-    recent = [event.description for event in world.events if event.day >= world.current_day - 3][-4:]
+    recent = recent_events(world, 4)
     stores = ", ".join(f"{amount_word(stock[name])} {title}" for name, title in STORES.items())
     parts = [
         f"Morning of day {world.current_day}. It is {world.season}, the weather is {world.weather}.",

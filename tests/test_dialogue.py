@@ -14,6 +14,7 @@ from simulife.agents.llm_integration import (
     default_llm_config,
 )
 from simulife.engine.daily_life import DailyLife
+from simulife.engine.dialogue_writer import recent_events
 
 
 @pytest.fixture
@@ -233,3 +234,14 @@ def test_missing_key_says_which_one(monkeypatch):
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     with pytest.raises(ValueError, match="NVIDIA_API_KEY"):
         create_llm_provider("nvidia")
+
+
+def test_every_talk_gets_a_spark(engine):
+    prompt = live(engine).prompts[0]
+    assert prompt.count("   Spark: ") == len(engine.daily_life.conversations)
+
+
+def test_routine_notes_are_no_news(engine):
+    for text in ("A wolf came close", "The community deals with the aftermath of Mentorship Forms"):
+        engine.world.add_agent_event(["Kara"], "social", text, "forest")
+    assert recent_events(engine.world, 1) == ["A wolf came close"]

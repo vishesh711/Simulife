@@ -9,6 +9,7 @@ talk and whether it brought them closer.
 """
 
 import json
+import random
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -21,7 +22,13 @@ MAX_LINE_LENGTH = 200
 INSTRUCTIONS = """You write the dialogue for a living simulation of early humans who build their own civilisation.
 Below are the villagers and today's talks, in the order they happen. Write what people say in each talk.
 
-- Speak like real people: plain, short sentences, sometimes unfinished, funny, stubborn or evasive. No speeches.
+- Speak like real people who have known each other for years: funny, stubborn, evasive, sometimes unfinished.
+- Vary the length. Some lines are two words, but most have 8 to 20, with a concrete detail: a thing, a place, a smell, what someone did.
+- Nobody announces an aim, a feeling or a trait. It shows in what they ask for, complain about or avoid.
+  Flat: "I want to lead the band." "You speak well." "I trust you."
+  Alive: "Three of us at the river and nobody watching the meat. Who decided that?" "Nobody decided. That's how it goes here." "Then maybe somebody should."
+  The example only shows the manner. Never reuse its words.
+- Each talk has a spark that sets it off. Follow it, and let something small change by the last line: a promise, a refusal, a secret, a laugh.
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
 - What someone thought this morning may slip out, or be hidden.
@@ -75,7 +82,7 @@ def write_day(
 def describe_day(
     world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str, thoughts: Dict[str, str]
 ) -> str:
-    recent = [event.description for event in world.events if event.day >= world.current_day - 3][-3:]
+    recent = recent_events(world, 3)
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
     if way_of_life:
         parts.append(way_of_life)
@@ -87,11 +94,49 @@ def describe_day(
     for number, talk in enumerate(talks, 1):
         place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
         parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
+        parts.append(f"   Spark: {spark(talk)}")
         if len(talk.participants) == 2:
             for name, other in (talk.participants, talk.participants[::-1]):
                 for memory in memories_of(by_name[name], other):
                     parts.append(f"   {name} remembers: {memory}")
     return "\n".join(parts)
+
+
+def recent_events(world: Any, limit: int) -> List[str]:
+    """What happened in the last days. The routine notes about older events say nothing and are left out."""
+    happened = [event.description for event in world.events if event.day >= world.current_day - 3]
+    return [text for text in happened if "deals with the aftermath of" not in text][-limit:]
+
+
+# What sets a talk off, for {a} and {b}. By the fire {a} and {b} are two of those present.
+SPARKS = {
+    "warm": [
+        "{a} teases {b} about how today's work went",
+        "{a} asks {b} for help with tomorrow's work, and {b} wants something in return",
+        "{b} notices that something bothers {a}, who first denies it",
+        "{a} did a part of today's work badly and admits it to {b}",
+        "{a} saw something odd while working and {b} does not quite believe it",
+        "{a} and {b} disagree about how a job should be done",
+    ],
+    "neutral": [
+        "{a} needs a favour from {b} and does not like asking",
+        "{a} thinks {b} did less than their share today",
+        "{a} is curious about {b} and asks a question that is a little too personal",
+        "{b} gives {a} advice that nobody asked for",
+        "{a} and {b} both think they know the better way to do today's work",
+    ],
+    "hostile": [
+        "{a} blames {b} for something that went wrong with today's work",
+        "{a} has to ask {b} for something, and {b} enjoys it",
+        "{a} overheard what {b} said about them",
+        "{a} tries to make peace, but {b} is not ready",
+    ],
+}
+
+
+def spark(talk: Any) -> str:
+    a, b = random.sample(talk.participants, 2)
+    return random.choice(SPARKS[talk.tone]).format(a=a, b=b) + "."
 
 
 def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str]) -> str:
