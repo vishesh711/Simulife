@@ -6,11 +6,11 @@ A beautiful, real-time dashboard for monitoring the SimuLife multi-agent simulat
 
 - **Real-time Observatory Dashboard** - Live simulation monitoring with WebSocket connections
 - **3D World Visualization** - Interactive 3D world view using React Three Fiber
-- **Phase 10 Integration** - Deep Human Emotions tracking (Love & Romance, Family Bonds, Emotional Complexity, Life Purpose)
-- **Agent Inspector** - Detailed agent profiles with Phase 10 emotional data
-- **Control Panel** - Start/stop/pause simulation, speed control
-- **Civilization Status** - Population, phase progress, tribal groups
-- **Recent Events** - Live event feed with Phase 10 categorization
+- **Wellbeing** - Average health, couples, pregnancies, life purpose
+- **Agent Inspector** - Health, emotions, goals, relationships, skills and recent memories
+- **Control Panel** - Start, pause, or step the simulation by one day
+- **Civilization Status** - Population, phase progress, groups
+- **Recent Events** - Live event feed
 - **Milestone Tracker** - Civilization advancement tracking
 
 ## Technology Stack
@@ -58,11 +58,15 @@ python api_server.py
 The frontend connects to these backend endpoints:
 
 - `GET /api/simulation` - Current simulation state
-- `GET /api/agents` - All agents with Phase 10 data
+- `GET /api/agents` - All living agents
 - `GET /api/events` - Recent simulation events
-- `GET /api/phase10` - Phase 10 system statistics
-- `POST /api/control/{action}` - Control simulation (start/stop/pause)
-- `WebSocket /ws` - Real-time updates
+- `GET /api/wellbeing` - Health, couples, pregnancies, life purpose
+- `GET /api/milestones` - Every milestone, with the day it was reached
+- `POST /api/control/{action}` - Control simulation (`start`, `pause`, `step`)
+- `POST /api/control/speed/{speed}` - Days to simulate per second
+- `WebSocket /ws` - Announces when there is new data to fetch
+
+While no simulation is loaded, the data endpoints answer `503` with the reason. There is no sample data.
 
 ## Development
 
@@ -89,11 +93,9 @@ src/
 ├── components/          # React components
 │   ├── ui/             # Base UI components (shadcn/ui)
 │   ├── AgentInspector.tsx
-│   ├── CivilizationStatus.tsx
-│   ├── ControlPanel.tsx
+│   ├── ErrorBoundary.tsx
 │   ├── MilestoneTracker.tsx
 │   ├── ObservatoryDashboard.tsx
-│   ├── RecentEvents.tsx
 │   └── WorldView3D.tsx
 ├── services/           # API services
 │   └── api.ts         # SimuLife API integration
@@ -110,29 +112,19 @@ src/
 - **WebSocket Connection**: Real-time updates with connection status indicator
 - **Beautiful Animations**: Smooth transitions and visual feedback
 
-### Phase 10 Tracking
-
-Monitor all four Phase 10 systems:
-
-1. **Love & Romance**: Active relationships, pregnancies
-2. **Family Bonds**: Family units, bond strength
-3. **Emotional Complexity**: Empathy levels, emotional range
-4. **Life Purpose**: Agents with purpose, purpose distribution
-
 ### Agent Inspector
 
 Click any agent to see detailed information:
-- Basic stats (age, tribe, status)
-- Emotional state and mood
-- Life purpose and clarity
-- Family relationships and bonds
+- Basic stats (age, location, health, energy)
+- Emotional state, goals and life purpose
+- Relationships
 - Skills and memories
 
 ### 3D World View
 
 - Interactive 3D visualization of the simulation world
 - Agent positions and movements
-- Tribal territories and boundaries
+- Marked locations
 - Environmental features
 
 ## Contributing

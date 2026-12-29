@@ -63,7 +63,7 @@ def run_simulation(args):
     agent_configs = get_agent_configs()
     if not agent_configs:
         print("Cannot run simulation without agent configurations.")
-        return
+        sys.exit(1)
     
     print(f"📋 Found {len(agent_configs)} agent configurations:")
     for config in agent_configs:
@@ -76,13 +76,17 @@ def run_simulation(args):
         save_dir=args.save_dir
     )
     
+    if engine.load_errors:
+        print("❌ Some agents could not be loaded, see above.")
+        sys.exit(1)
+    
     # Load previous simulation if requested
     if args.load:
         if engine.load_simulation(args.load):
             print(f"📂 Loaded simulation: {args.load}")
         else:
             print(f"❌ Failed to load simulation: {args.load}")
-            return
+            sys.exit(1)
     
     # Run simulation
     try:
@@ -96,7 +100,12 @@ def run_simulation(args):
             save_interval=args.save_interval
         )
         
-        print(f"\n✅ Simulation completed successfully!")
+        if engine.system_errors:
+            print("\n⚠️  Simulation completed, but some systems failed along the way:")
+            for system, count in engine.system_errors.items():
+                print(f"   • {system}: {count} errors")
+        else:
+            print(f"\n✅ Simulation completed successfully!")
         
         # Show final summary
         if args.summary:
@@ -108,6 +117,7 @@ def run_simulation(args):
     except Exception as e:
         print(f"\n❌ Simulation error: {e}")
         print("   Check your configuration files and try again")
+        sys.exit(1)
 
 
 def print_final_summary(engine: SimulationEngine, daily_summaries: List):

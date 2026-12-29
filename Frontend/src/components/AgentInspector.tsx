@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Separator } from './ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { ScrollArea } from './ui/scroll-area';
 import { Progress } from './ui/progress';
@@ -13,23 +12,10 @@ import {
   Heart, 
   Target, 
   BookOpen, 
-  Network,
-  TrendingUp,
-  Calendar
+  TrendingUp
 } from 'lucide-react';
 
-interface Agent {
-  id: string;
-  name: string;
-  tribe: string;
-  position: { x: number; y: number };
-  status: 'active' | 'resting' | 'exploring';
-  traits: string[];
-  relationships: Record<string, string>;
-  age: number;
-  skills: Record<string, number>;
-  memories_count: number;
-}
+import type { Agent } from '@/services/api';
 
 interface AgentInspectorProps {
   agent: Agent;
@@ -39,7 +25,6 @@ interface AgentInspectorProps {
 export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
   const [activeTab, setActiveTab] = useState("overview");
 
-  // Use real agent data instead of mock data
   const getRelationshipColor = (type: string) => {
     const colors = {
       'partner': 'text-pink-400',
@@ -69,11 +54,9 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
     return 'Novice';
   };
 
-  // Extract real agent data
-  const relationships = Object.entries(agent.relationships || {});
-  const skills = Object.entries(agent.skills || {});
-  const traits = agent.traits || [];
-  const memories = agent.memories_count || 0;
+  const relationships = Object.entries(agent.relationships);
+  const skills = Object.entries(agent.skills);
+  const personality = Object.entries(agent.personality);
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -95,16 +78,16 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
           </div>
           <div className="flex items-center gap-3 mt-4">
             <Badge variant="secondary" className="bg-blue-500/20 text-blue-300 border-blue-500/30">
-              {agent.tribe}
+              {agent.location.replace(/_/g, ' ')}
             </Badge>
             <Badge variant="outline" className="capitalize border-slate-600 text-slate-300">
-              {agent.status}
+              {agent.emotion}
             </Badge>
             <Badge variant="outline" className="border-slate-600 text-slate-300">
-              {agent.age} days old
+              {agent.age} years old
             </Badge>
             <Badge variant="outline" className="border-slate-600 text-slate-300">
-              {memories} memories
+              {agent.memoriesCount} memories
             </Badge>
           </div>
         </CardHeader>
@@ -130,7 +113,11 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                         <div className="text-sm font-medium">Current Goals</div>
                       </div>
                       <div className="mt-2 space-y-1">
-                        {/* Goals are not directly available in the agent interface, so this will be empty */}
+                        {agent.goals.map(goal => (
+                          <div key={goal} className="text-sm text-muted-foreground">
+                            {goal}{goal === agent.currentGoal && ' (current)'}
+                          </div>
+                        ))}
                       </div>
                     </div>
 
@@ -140,7 +127,7 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                         <div className="text-sm font-medium">Key Traits</div>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1">
-                        {traits.map(trait => (
+                        {agent.traits.map(trait => (
                           <Badge key={trait} variant="outline" className="text-xs">
                             {trait}
                           </Badge>
@@ -153,28 +140,30 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                   <div className="bg-secondary/30 rounded-lg p-4 border border-border">
                     <div className="text-sm font-medium mb-2">Current Status</div>
                     <div className="text-sm text-muted-foreground">
-                      {agent.name} is currently {agent.status} within the {agent.tribe} territory. 
-                      They are focused on family protection and knowledge sharing with tribe members.
+                      Feeling {agent.emotion} ({agent.emotionIntensity}% intensity).
+                      {agent.groups.length > 0 ? ` Member of ${agent.groups.join(', ')}.` : ' Not in any group.'}
+                      {agent.partner && ` Partner: ${agent.partner}.`}
+                      {agent.lifePurpose && ` Life purpose: ${agent.lifePurpose}.`}
                     </div>
                   </div>
 
                   {/* Quick Stats */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="metric-card text-center">
-                      <div className="text-2xl font-bold text-cosmic-blue">4</div>
+                      <div className="text-2xl font-bold text-cosmic-blue">{agent.health}%</div>
+                      <div className="text-xs text-muted-foreground">Health</div>
+                    </div>
+                    <div className="metric-card text-center">
+                      <div className="text-2xl font-bold text-cosmic-green">{agent.energy}%</div>
+                      <div className="text-xs text-muted-foreground">Energy</div>
+                    </div>
+                    <div className="metric-card text-center">
+                      <div className="text-2xl font-bold text-cosmic-orange">{agent.lifeSatisfaction}%</div>
+                      <div className="text-xs text-muted-foreground">Satisfaction</div>
+                    </div>
+                    <div className="metric-card text-center">
+                      <div className="text-2xl font-bold text-cosmic-purple">{relationships.length}</div>
                       <div className="text-xs text-muted-foreground">Relationships</div>
-                    </div>
-                    <div className="metric-card text-center">
-                      <div className="text-2xl font-bold text-cosmic-green">12</div>
-                      <div className="text-xs text-muted-foreground">Memories</div>
-                    </div>
-                    <div className="metric-card text-center">
-                      <div className="text-2xl font-bold text-cosmic-orange">4</div>
-                      <div className="text-xs text-muted-foreground">Skills</div>
-                    </div>
-                    <div className="metric-card text-center">
-                      <div className="text-2xl font-bold text-cosmic-purple">847</div>
-                      <div className="text-xs text-muted-foreground">Age (days)</div>
                     </div>
                   </div>
                 </TabsContent>
@@ -186,7 +175,15 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                       <div className="text-lg font-medium">Personality Profile</div>
                     </div>
                     
-                    {/* Personality traits are not directly available in the agent interface, so this will be empty */}
+                    {personality.map(([name, level]) => (
+                      <div key={name} className="space-y-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium capitalize">{name}</span>
+                          <span className="text-muted-foreground">{level}%</span>
+                        </div>
+                        <Progress value={level} className="h-2" />
+                      </div>
+                    ))}
                   </div>
                 </TabsContent>
 
@@ -203,13 +200,10 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                           <div className="w-3 h-3 bg-cosmic-blue rounded-full"></div>
                           <div>
                             <div className="text-sm font-medium">{name}</div>
-                            <Badge variant="outline" className={`text-xs text-${getRelationshipColor(type)}`}>
+                            <Badge variant="outline" className={`text-xs ${getRelationshipColor(type)}`}>
                               {type}
                             </Badge>
                           </div>
-                        </div>
-                        <div className="text-sm text-muted-foreground">
-                          {/* Bond strength is not directly available in the agent interface, so this will be empty */}
                         </div>
                       </div>
                     ))}
@@ -223,7 +217,12 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                       <div className="text-lg font-medium">Recent Memories</div>
                     </div>
                     
-                    {/* Memories are not directly available in the agent interface, so this will be empty */}
+                    {agent.recentMemories.length === 0 && (
+                      <div className="text-sm text-muted-foreground">No memories yet.</div>
+                    )}
+                    {agent.recentMemories.map((memory, index) => (
+                      <div key={index} className="p-3 bg-secondary/20 rounded-lg text-sm">{memory}</div>
+                    ))}
                   </div>
                 </TabsContent>
 
@@ -237,9 +236,9 @@ export const AgentInspector = ({ agent, onClose }: AgentInspectorProps) => {
                     {skills.map(([name, level]) => (
                       <div key={name} className="space-y-2">
                         <div className="flex justify-between">
-                          <span className="text-sm font-medium">{name}</span>
+                          <span className="text-sm font-medium capitalize">{name.replace(/_/g, ' ')}</span>
                           <div className="flex items-center gap-2">
-                            <Badge variant="outline" className={`text-xs text-${getSkillColor(level)}`}>
+                            <Badge variant="outline" className={`text-xs ${getSkillColor(level)}`}>
                               {getSkillLabel(level)}
                             </Badge>
                             <span className="text-sm text-muted-foreground">{level}%</span>

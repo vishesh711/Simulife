@@ -6,6 +6,7 @@ Main engine that runs the world in ticks and coordinates agent actions.
 import json
 import random
 import time
+import traceback
 import os
 from typing import Dict, List, Any, Optional, Tuple
 from ..agents.base_agent import BaseAgent
@@ -137,6 +138,10 @@ class SimulationEngine:
             "agent_deaths": 0
         }
         
+        # Problems that did not stop the simulation, so callers can surface them
+        self.load_errors: List[str] = []
+        self.system_errors: Dict[str, int] = {}
+        
         # Load agents from configs
         self._load_agents()
 
@@ -153,10 +158,16 @@ class SimulationEngine:
                 print(f"✓ Loaded agent: {agent.name}")
                 
             except Exception as e:
+                self.load_errors.append(f"{config_path}: {e}")
                 print(f"✗ Failed to load agent from {config_path}: {e}")
         
         # Update world population stats
         self._update_population_stats()
+
+    def _report_error(self, system: str, error: Exception) -> None:
+        """Record a failure in one system without stopping the day."""
+        self.system_errors[system] = self.system_errors.get(system, 0) + 1
+        print(f"ERROR in {system}: {error}")
 
     def _update_population_stats(self) -> None:
         """Update world population statistics."""
@@ -232,7 +243,7 @@ class SimulationEngine:
                         print(f"   🌍 World Event: {event.get('description', 'Unknown event')}")
                 day_summary["world_events"] = world_events
             except Exception as e:
-                print(f"ERROR in world events generation: {e}")
+                self._report_error("world events generation", e)
                 world_events = []
                 day_summary["world_events"] = []
 
@@ -241,7 +252,7 @@ class SimulationEngine:
                 interactions = self._generate_interactions()
                 day_summary["interactions"] = interactions
             except Exception as e:
-                print(f"ERROR in interactions: {e}")
+                self._report_error("interactions", e)
                 interactions = []
                 day_summary["interactions"] = []
 
@@ -252,7 +263,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day, self.world)
                 day_summary["cultural_events"] = cultural_events
             except Exception as e:
-                print(f"ERROR in cultural system: {e}")
+                self._report_error("cultural system", e)
                 cultural_events = []
                 day_summary["cultural_events"] = []
 
@@ -262,7 +273,7 @@ class SimulationEngine:
                     self.agents, self.world.resources, self.world.current_day)
                 day_summary["resource_events"] = resource_events
             except Exception as e:
-                print(f"ERROR in resource system: {e}")
+                self._report_error("resource system", e)
                 resource_events = []
                 day_summary["resource_events"] = []
 
@@ -272,7 +283,7 @@ class SimulationEngine:
                     self.agents, self.world, self.world.current_day)
                 day_summary["environmental_events"] = environmental_events
             except Exception as e:
-                print(f"ERROR in environmental system: {e}")
+                self._report_error("environmental system", e)
                 environmental_events = []
                 day_summary["environmental_events"] = []
 
@@ -283,7 +294,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["skill_events"] = skill_events
             except Exception as e:
-                print(f"ERROR in skill system: {e}")
+                self._report_error("skill system", e)
                 skill_events = []
                 day_summary["skill_events"] = []
 
@@ -293,7 +304,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["specialization_events"] = specialization_events
             except Exception as e:
-                print(f"ERROR in specialization system: {e}")
+                self._report_error("specialization system", e)
                 specialization_events = []
                 day_summary["specialization_events"] = []
 
@@ -303,7 +314,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["conflict_events"] = conflict_events
             except Exception as e:
-                print(f"ERROR in conflict system: {e}")
+                self._report_error("conflict system", e)
                 conflict_events = []
                 day_summary["conflict_events"] = []
 
@@ -313,7 +324,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["artifact_events"] = artifact_events
             except Exception as e:
-                print(f"ERROR in artifact system: {e}")
+                self._report_error("artifact system", e)
                 artifact_events = []
                 day_summary["artifact_events"] = []
 
@@ -323,7 +334,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["group_events"] = group_events
             except Exception as e:
-                print(f"ERROR in group dynamics: {e}")
+                self._report_error("group dynamics", e)
                 group_events = []
                 day_summary["group_events"] = []
 
@@ -333,7 +344,7 @@ class SimulationEngine:
                     self.agents, self.group_dynamics_system.groups, self.world.current_day)
                 day_summary["technology_events"] = technology_events
             except Exception as e:
-                print(f"ERROR in technology system: {e}")
+                self._report_error("technology system", e)
                 technology_events = []
                 day_summary["technology_events"] = []
 
@@ -344,7 +355,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["aging_events"] = aging_events
             except Exception as e:
-                print(f"ERROR in mortality system: {e}")
+                self._report_error("mortality system", e)
                 aging_events = []
                 day_summary["aging_events"] = []
 
@@ -354,7 +365,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["disease_events"] = disease_events
             except Exception as e:
-                print(f"ERROR in disease system: {e}")
+                self._report_error("disease system", e)
                 disease_events = []
                 day_summary["disease_events"] = []
 
@@ -364,7 +375,7 @@ class SimulationEngine:
                     self.agents, self.world.resources, self.world.current_day)
                 day_summary["population_events"] = population_events
             except Exception as e:
-                print(f"ERROR in population pressure: {e}")
+                self._report_error("population pressure", e)
                 population_events = []
                 day_summary["population_events"] = []
             
@@ -406,7 +417,7 @@ class SimulationEngine:
                 }
                 
             except Exception as e:
-                print(f"ERROR in enhanced population dynamics: {e}")
+                self._report_error("enhanced population dynamics", e)
                 day_summary["enhanced_population_events"] = []
                 day_summary["population_metrics"] = {}
 
@@ -416,7 +427,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["cultural_transmission_events"] = cultural_transmission_events
             except Exception as e:
-                print(f"ERROR in cultural transmission: {e}")
+                self._report_error("cultural transmission", e)
                 cultural_transmission_events = []
                 day_summary["cultural_transmission_events"] = []
 
@@ -427,7 +438,7 @@ class SimulationEngine:
                     self.agents, self.group_dynamics_system.groups, self.world, self.world.current_day)
                 day_summary["institutional_events"] = institutional_events
             except Exception as e:
-                print(f"ERROR in institutional system: {e}")
+                self._report_error("institutional system", e)
                 institutional_events = []
                 day_summary["institutional_events"] = []
 
@@ -437,7 +448,7 @@ class SimulationEngine:
                     self.agents, self.group_dynamics_system.groups, self.world, self.world.current_day)
                 day_summary["economic_events"] = economic_events
             except Exception as e:
-                print(f"ERROR in economic system: {e}")
+                self._report_error("economic system", e)
                 economic_events = []
                 day_summary["economic_events"] = []
 
@@ -447,7 +458,7 @@ class SimulationEngine:
                     self.agents, self.group_dynamics_system.groups, self._normalize_events(world_events), self.world.current_day)
                 day_summary["movement_events"] = movement_events
             except Exception as e:
-                print(f"ERROR in cultural movements: {e}")
+                self._report_error("cultural movements", e)
                 movement_events = []
                 day_summary["movement_events"] = []
 
@@ -462,7 +473,7 @@ class SimulationEngine:
                     self.world, self.world.current_day)
                 day_summary["milestone_events"] = milestone_events
             except Exception as e:
-                print(f"ERROR in milestone system: {e}")
+                self._report_error("milestone system", e)
                 milestone_events = []
                 day_summary["milestone_events"] = []
 
@@ -473,7 +484,7 @@ class SimulationEngine:
                     self.group_dynamics_system.groups, self._normalize_events(world_events), self.world, self.world.current_day)
                 day_summary["crisis_events"] = crisis_events
             except Exception as e:
-                print(f"ERROR in crisis response: {e}")
+                self._report_error("crisis response", e)
                 crisis_events = []
                 day_summary["crisis_events"] = []
 
@@ -485,7 +496,7 @@ class SimulationEngine:
                     self._normalize_events(world_events), self.world.current_day)
                 day_summary["diplomacy_events"] = diplomacy_events
             except Exception as e:
-                print(f"ERROR in diplomacy system: {e}")
+                self._report_error("diplomacy system", e)
                 diplomacy_events = []
                 day_summary["diplomacy_events"] = []
 
@@ -496,7 +507,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["self_awareness_events"] = self_awareness_events
             except Exception as e:
-                print(f"ERROR in self-awareness system: {e}")
+                self._report_error("self-awareness system", e)
                 self_awareness_events = []
                 day_summary["self_awareness_events"] = []
 
@@ -506,7 +517,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["metacognition_events"] = metacognition_events
             except Exception as e:
-                print(f"ERROR in metacognition system: {e}")
+                self._report_error("metacognition system", e)
                 metacognition_events = []
                 day_summary["metacognition_events"] = []
 
@@ -516,7 +527,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["consciousness_events"] = consciousness_events
             except Exception as e:
-                print(f"ERROR in consciousness system: {e}")
+                self._report_error("consciousness system", e)
                 consciousness_events = []
                 day_summary["consciousness_events"] = []
 
@@ -527,7 +538,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["romance_events"] = romance_events
             except Exception as e:
-                print(f"ERROR in romance system: {e}")
+                self._report_error("romance system", e)
                 romance_events = []
                 day_summary["romance_events"] = []
 
@@ -537,7 +548,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["purpose_events"] = purpose_events
             except Exception as e:
-                print(f"ERROR in life purpose system: {e}")
+                self._report_error("life purpose system", e)
                 purpose_events = []
                 day_summary["purpose_events"] = []
 
@@ -547,7 +558,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["family_events"] = family_events
             except Exception as e:
-                print(f"ERROR in family bonds system: {e}")
+                self._report_error("family bonds system", e)
                 family_events = []
                 day_summary["family_events"] = []
 
@@ -557,7 +568,7 @@ class SimulationEngine:
                     self.agents, self.world.current_day)
                 day_summary["emotional_events"] = emotional_events
             except Exception as e:
-                print(f"ERROR in emotional complexity system: {e}")
+                self._report_error("emotional complexity system", e)
                 emotional_events = []
                 day_summary["emotional_events"] = []
 
@@ -566,7 +577,7 @@ class SimulationEngine:
                 new_conceptions = self._process_reproduction_attempts(verbose)
                 day_summary["new_conceptions"] = new_conceptions
             except Exception as e:
-                print(f"ERROR in reproduction: {e}")
+                self._report_error("reproduction", e)
                 new_conceptions = []
                 day_summary["new_conceptions"] = []
 
@@ -575,7 +586,7 @@ class SimulationEngine:
                 new_births = self._process_births(verbose)
                 day_summary["new_births"] = new_births
             except Exception as e:
-                print(f"ERROR in births: {e}")
+                self._report_error("births", e)
                 new_births = []
                 day_summary["new_births"] = []
 
@@ -584,7 +595,7 @@ class SimulationEngine:
                 emergent_events = self._check_emergent_phenomena()
                 day_summary.update(emergent_events)
             except Exception as e:
-                print(f"ERROR in emergent phenomena: {e}")
+                self._report_error("emergent phenomena", e)
 
             # Step 12: Process Phase Detection and Civilization Progression
             try:
@@ -627,14 +638,14 @@ class SimulationEngine:
                         if milestone_progress.get('recent_milestones'):
                             print(f"      Recent Milestones: {', '.join(phase_status['recent_milestones'])}")
             except Exception as e:
-                print(f"ERROR in phase detection: {e}")
+                self._report_error("phase detection", e)
 
             # Step 13: Advance world state and agent aging
             try:
                 self.world.advance_day()
                 self._update_population_stats()
             except Exception as e:
-                print(f"ERROR in world advancement: {e}")
+                self._report_error("world advancement", e)
 
             # Step 14: Update statistics
             try:
@@ -667,14 +678,12 @@ class SimulationEngine:
                     
                     print(f"   📊 {total_activities} total activities: {len(interactions)} interactions, {len(world_events)} events, {len(cultural_events)} cultural, {len(resource_events)} resource, {len(environmental_events)} environmental, {len(skill_events)} skill, {len(specialization_events)} specialization, {len(conflict_events)} conflict, {len(artifact_events)} artifact, {len(group_events)} group, {len(technology_events)} technology, {len(aging_events)} aging, {len(disease_events)} disease, {len(population_events)} population, {len(cultural_transmission_events)} cultural transmission, {len(institutional_events)} institutional, {len(economic_events)} economic, {len(movement_events)} movement, {len(milestone_events)} milestone, {len(crisis_events)} crisis, {len(diplomacy_events)} diplomacy, {len(self_awareness_events)} self-awareness, {len(metacognition_events)} metacognition, {len(consciousness_events)} consciousness, {len(romance_events)} romance, {len(purpose_events)} purpose, {len(family_events)} family, {len(emotional_events)} emotional")
             except Exception as e:
-                print(f"ERROR in statistics: {e}")
+                self._report_error("statistics", e)
 
             return day_summary
 
         except Exception as e:
-            print(f"CRITICAL ERROR in run_day: {e}")
-            print(f"Error type: {type(e)}")
-            import traceback
+            self._report_error("run_day", e)
             traceback.print_exc()
             return day_summary
 
