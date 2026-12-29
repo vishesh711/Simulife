@@ -436,8 +436,8 @@ class CulturalMovementsSystem:
                             "movement_name": movement.name,
                             "movement_type": movement.movement_type.value,
                             "trigger": trigger_name,
-                            "founders": list(movement.founders),
-                            "core_beliefs": list(movement.core_beliefs),
+                            "founders": sorted(movement.founders),
+                            "core_beliefs": sorted(movement.core_beliefs),
                             "day": current_day
                         })
         
@@ -1006,7 +1006,7 @@ class CulturalMovementsSystem:
         
         # Movement appeal factors
         appeal_factors = []
-        for belief_id in movement.core_beliefs:
+        for belief_id in sorted(movement.core_beliefs):
             if belief_id in self.cultural_beliefs:
                 belief = self.cultural_beliefs[belief_id]
                 appeal_factors.extend([
@@ -1582,7 +1582,7 @@ class CulturalMovementsSystem:
         # Most popular beliefs
         belief_popularity = defaultdict(int)
         for movement in self.movements.values():
-            for belief_id in movement.core_beliefs:
+            for belief_id in sorted(movement.core_beliefs):
                 belief_popularity[belief_id] += len(movement.believers)
         
         top_beliefs = sorted(belief_popularity.items(), key=lambda x: x[1], reverse=True)[:3]

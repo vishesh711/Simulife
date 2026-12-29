@@ -1203,8 +1203,8 @@ class PhaseDetector:
         return {
             "target_phase": target_phase,
             "required_milestones": required_milestones,
-            "achieved_milestones": list(achieved_milestones.intersection(required_milestones)),
-            "remaining_milestones": list(set(required_milestones) - achieved_milestones),
+            "achieved_milestones": sorted(achieved_milestones.intersection(required_milestones)),
+            "remaining_milestones": sorted(set(required_milestones) - achieved_milestones),
             "progress_percentage": len(achieved_milestones.intersection(required_milestones)) / len(required_milestones) * 100 if required_milestones else 100
         }
     

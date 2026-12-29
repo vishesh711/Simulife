@@ -74,6 +74,16 @@ Open http://localhost:5173 in a browser with graphics acceleration. The village 
 Press **Play** to watch everyone work, meet and talk. Drag to look around, scroll to move closer, and click a person to
 follow them. A day takes five minutes at normal speed.
 
+### Saving worlds
+
+The village is saved every day by itself, and continues where it was when you start the server again. Open **Worlds**
+(the globe) to save it under a name, go back to a saved world, or begin a new one. The world you leave is kept as
+"Previous world". A save holds everything: people, memories, relationships, pregnancies, groups and discoveries, so a
+world goes on exactly as if you had never left. API keys are never saved.
+
+Saves are folders in `data/saves`. Delete a folder to delete that save. Saves made by earlier versions did not hold
+the whole world and can no longer be opened.
+
 ### A civilisation from nothing
 
 The people start as a small band of gatherers with fire, stone tools and tents of hide. Nothing else is given to them.
@@ -164,7 +174,6 @@ data/
 │   ├── kara.json             # Sample agent: Kara (ambitious rival)
 │   ├── nyla.json             # Sample agent: Nyla (wise healer)
 │   └── theron.json           # Sample agent: Theron (young explorer)
-├── memory_faiss/             # Agent memory storage
 └── saves/                    # Simulation save files
 
 main.py                       # Main entry point

@@ -342,7 +342,7 @@ class SocialInstitutionsSystem:
                     "crisis_type": crisis_type,
                     "severity": crisis_indicators["severity"],
                     "description": crisis_config["description"],
-                    "affected_locations": list(crisis_indicators["locations"]),
+                    "affected_locations": sorted(crisis_indicators["locations"]),
                     "potential_solutions": crisis_config["institutional_solutions"],
                     "day": current_day
                 })
@@ -1314,9 +1314,9 @@ class SocialInstitutionsSystem:
             },
             "membership": {
                 "leaders": dict(institution.leadership_structure),
-                "core_members": list(institution.core_members),
-                "affiliated_members": list(institution.affiliated_members),
-                "citizen_base": list(institution.citizen_base)
+                "core_members": sorted(institution.core_members),
+                "affiliated_members": sorted(institution.affiliated_members),
+                "citizen_base": sorted(institution.citizen_base)
             },
             "performance": {
                 "legitimacy": institution.legitimacy,
@@ -1333,7 +1333,7 @@ class SocialInstitutionsSystem:
             "operations": {
                 "services_provided": institution.services_provided,
                 "success_metrics": institution.success_metrics,
-                "territories": list(institution.territories),
+                "territories": sorted(institution.territories),
                 "controlled_resources": institution.controlled_resources
             }
         } 

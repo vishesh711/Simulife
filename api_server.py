@@ -11,13 +11,16 @@ import glob
 import json
 import math
 import os
-from contextlib import asynccontextmanager
-from typing import Any, Callable, Dict, List, Optional
+import random
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
+from simulife.engine import savegame
 from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
 from simulife.engine.simulation_loop import SimulationEngine
@@ -25,6 +28,10 @@ from simulife.engine.simulation_loop import SimulationEngine
 AGENT_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "agent_configs")
 MIN_DAY_SECONDS, MAX_DAY_SECONDS = 20, 900
 TICK_SECONDS = 0.1
+# The world being watched is kept here every day, and opened again when the server starts.
+AUTOSAVE = "Autosave"
+# Opening another world first puts the current one here, so that a wrong click loses nothing.
+PREVIOUS = "Previous world"
 
 
 def create_engine() -> SimulationEngine:
@@ -39,6 +46,14 @@ def create_engine() -> SimulationEngine:
     return engine
 
 
+class Moment(NamedTuple):
+    """A day as it is shown, and the complete world it came from, ready to be saved."""
+
+    snapshot: Dict[str, Any]
+    saved: bytes
+    about: Dict[str, Any]
+
+
 class SimulationRunner:
     """
     Owns the engine and the world clock.
@@ -48,29 +63,45 @@ class SimulationRunner:
     are computed in a worker thread so the server stays responsive. While one
     day plays, the next is already computed, since a language model may need a
     while to write it. Requests read `snapshot`, which is only replaced when a
-    new day begins.
+    new day begins. The engine is therefore often a day ahead, so `moment` keeps
+    the world as it was on the day people are watching, and that is what is saved.
     """
 
     def __init__(self, engine_factory: Callable[[], SimulationEngine] = create_engine):
         self.engine_factory = engine_factory
         self.engine: Optional[SimulationEngine] = None
-        self.snapshot: Optional[Dict[str, Any]] = None
+        self.moment: Optional[Moment] = None
         self.problem = "The simulation is still loading"
         self.is_running = False
         self.day_seconds = 300.0
         self.day_progress = 0.0  # 0 at dawn, 1 at the next dawn
         self.clients: List[WebSocket] = []
+        self.save_problem: Optional[str] = None
         self._day_lock = asyncio.Lock()
         self._next_day: Optional[asyncio.Task] = None
 
     async def load(self) -> None:
         try:
-            self.engine = await asyncio.to_thread(self.engine_factory)
-            self.snapshot = build_snapshot(self.engine)
+            self.engine, self.moment, self.day_progress = await asyncio.to_thread(self._open_last_world)
             print("✅ Simulation loaded")
         except Exception as e:
             self.problem = f"The simulation failed to start. {e}"
             print(f"❌ {self.problem}")
+
+    @property
+    def snapshot(self) -> Optional[Dict[str, Any]]:
+        return self.moment.snapshot if self.moment else None
+
+    def _open_last_world(self) -> Tuple[SimulationEngine, Moment, float]:
+        engine = self.engine_factory()
+        if savegame.exists(engine.save_dir, AUTOSAVE):
+            try:
+                savegame.restore(engine, savegame.read(engine.save_dir, AUTOSAVE))
+                return engine, capture_moment(engine), saved_progress(engine.save_dir, AUTOSAVE)
+            except savegame.SaveError as e:
+                kept = savegame.set_aside(engine.save_dir, AUTOSAVE)
+                print(f"⚠️  Could not continue the last world, so a new one begins. {e}. It is kept as “{kept}”.")
+        return engine, capture_moment(engine), 0.0
 
     def require_snapshot(self) -> Dict[str, Any]:
         if self.snapshot is None:
@@ -82,21 +113,63 @@ class SimulationRunner:
             self._next_day = asyncio.create_task(asyncio.to_thread(self._compute_day))
         return self._next_day
 
-    def _compute_day(self) -> Dict[str, Any]:
+    def _compute_day(self) -> Moment:
         self.engine.run_day(False)
-        return build_snapshot(self.engine)
+        return capture_moment(self.engine)
 
     async def advance_day(self) -> None:
         async with self._day_lock:
             try:
                 # Shielded, so that a visitor who leaves does not cancel the day for everyone.
-                self.snapshot = await asyncio.shield(self.prepare_next_day())
+                self.moment = await asyncio.shield(self.prepare_next_day())
             finally:
                 if self._next_day.done():
                     self._next_day = None
             self.day_progress = 0.0
+            try:
+                await self._write(AUTOSAVE)
+                self.save_problem = None
+            except OSError as e:
+                self.save_problem = f"The world could not be saved automatically: {e.strerror or e}."
+                print(f"⚠️  {self.save_problem}")
         if self.snapshot["simulation"]["population"] == 0:
             self.is_running = False
+        await self.notify()
+
+    async def _write(self, name: str) -> Dict[str, Any]:
+        about = {**self.moment.about, "dayProgress": self.day_progress}
+        return await asyncio.to_thread(savegame.write, self.engine.save_dir, name, self.moment.saved, about)
+
+    async def save(self, name: str) -> Dict[str, Any]:
+        async with self._day_lock:
+            return await self._write(name)
+
+    async def open_world(self, name: Optional[str]) -> None:
+        """Switch to a saved world, or to a new one if no name is given. Playing stops, so nobody misses anything."""
+        async with self._day_lock:
+            if self._next_day is not None:
+                # The luck of a world is shared by everything in the program, so let tomorrow finish first.
+                await asyncio.wait([self._next_day])
+
+            def prepare() -> Tuple[SimulationEngine, Moment, float]:
+                saved = savegame.read(self.engine.save_dir, name) if name else None
+                engine = self.engine_factory()
+                if saved:
+                    savegame.restore(engine, saved)
+                return engine, capture_moment(engine), saved_progress(engine.save_dir, name) if name else 0.0
+
+            luck = random.getstate()
+            try:
+                opened = await asyncio.to_thread(prepare)
+                if self.snapshot["simulation"]["day"] > 0:
+                    await self._write(PREVIOUS)
+            except BaseException:
+                random.setstate(luck)
+                raise
+            self.engine, self.moment, self.day_progress = opened
+            self.is_running = False
+            self._next_day = None
+            await self._write(AUTOSAVE)
         await self.notify()
 
     async def run_forever(self) -> None:
@@ -124,6 +197,16 @@ class SimulationRunner:
             except Exception:
                 if client in self.clients:
                     self.clients.remove(client)
+
+
+def capture_moment(engine: SimulationEngine) -> Moment:
+    return Moment(build_snapshot(engine), savegame.capture(engine), engine.describe_save())
+
+
+def saved_progress(save_dir: str, name: str) -> float:
+    """How much of the day had been watched when this was saved."""
+    progress = (savegame.about(save_dir, name) or {}).get("dayProgress", 0.0)
+    return min(1.0, max(0.0, progress)) if isinstance(progress, (int, float)) else 0.0
 
 
 def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
@@ -313,6 +396,7 @@ async def get_simulation_state():
         "isRunning": runner.is_running,
         "daySeconds": runner.day_seconds,
         "dayProgress": runner.day_progress,
+        "saveProblem": runner.save_problem,
     }
 
 
@@ -368,6 +452,56 @@ async def set_day_length(seconds: float):
     runner.day_seconds = max(MIN_DAY_SECONDS, min(MAX_DAY_SECONDS, seconds))
     await runner.notify()
     return {"daySeconds": runner.day_seconds}
+
+
+class SaveRequest(BaseModel):
+    name: str
+
+
+@contextmanager
+def explain_save_errors():
+    try:
+        yield
+    except savegame.SaveError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"The disk refused: {e.strerror or e}") from e
+
+
+@app.get("/api/saves")
+async def get_saves():
+    """Every saved world, the latest first."""
+    runner.require_snapshot()
+    return {"saves": await asyncio.to_thread(savegame.list_saves, runner.engine.save_dir)}
+
+
+@app.post("/api/saves")
+async def save_world(request: SaveRequest):
+    """Save the world as it is right now. A save with the same name is replaced."""
+    runner.require_snapshot()
+    name = request.name.strip()
+    if name.casefold() in (AUTOSAVE.casefold(), PREVIOUS.casefold()):
+        raise HTTPException(status_code=400, detail=f"“{name}” is kept up to date by SimuLife. Choose another name")
+    with explain_save_errors():
+        return await runner.save(name)
+
+
+@app.post("/api/worlds/open")
+async def open_saved_world(request: SaveRequest):
+    """Continue a saved world. The current one is kept as the previous world."""
+    runner.require_snapshot()
+    with explain_save_errors():
+        await runner.open_world(request.name)
+    return {"day": runner.snapshot["simulation"]["day"]}
+
+
+@app.post("/api/worlds/new")
+async def begin_new_world():
+    """Begin again with the first people. The current world is kept as the previous world."""
+    runner.require_snapshot()
+    with explain_save_errors():
+        await runner.open_world(None)
+    return {"day": runner.snapshot["simulation"]["day"]}
 
 
 @app.websocket("/ws")

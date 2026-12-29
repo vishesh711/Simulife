@@ -29,7 +29,7 @@ class GeneticSystem:
             List of traits for offspring
         """
         # Combine parent traits
-        all_traits = list(set(parent1_traits + parent2_traits))
+        all_traits = sorted(set(parent1_traits + parent2_traits))
         
         # Child inherits 60-80% of combined parent traits
         inheritance_rate = random.uniform(0.6, 0.8)
@@ -116,7 +116,7 @@ class GeneticSystem:
         # Genetic predispositions - can inherit from either parent
         p1_predispositions = parent1_genetics.get("genetic_predispositions", [])
         p2_predispositions = parent2_genetics.get("genetic_predispositions", [])
-        all_predispositions = list(set(p1_predispositions + p2_predispositions))
+        all_predispositions = sorted(set(p1_predispositions + p2_predispositions))
         # Inherit 50-80% of parental predispositions
         num_inherit = int(len(all_predispositions) * random.uniform(0.5, 0.8))
         combined_genetics["genetic_predispositions"] = random.sample(
@@ -126,7 +126,7 @@ class GeneticSystem:
         # Genetic weaknesses - unfortunately, can also be inherited
         p1_weaknesses = parent1_genetics.get("genetic_weaknesses", [])
         p2_weaknesses = parent2_genetics.get("genetic_weaknesses", [])
-        all_weaknesses = list(set(p1_weaknesses + p2_weaknesses))
+        all_weaknesses = sorted(set(p1_weaknesses + p2_weaknesses))
         # 30% chance to inherit each weakness
         inherited_weaknesses = [w for w in all_weaknesses if random.random() < 0.3]
         combined_genetics["genetic_weaknesses"] = inherited_weaknesses

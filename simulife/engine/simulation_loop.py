@@ -12,6 +12,7 @@ from typing import Dict, List, Any, Optional, Tuple
 from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
+from . import savegame
 from .civilisation import Civilisation
 from .daily_life import DailyLife
 from .newcomers import traveller
@@ -53,6 +54,8 @@ from .family_bonds_system import DeepFamilyBondsSystem
 from .emotional_complexity_system import EmotionalComplexitySystem
 # Phase Detection System
 from .phase_detector import PhaseDetector
+
+RUN_SETTINGS = {"save_dir", "agent_config_paths", "tick_delay", "load_errors"}
 
 
 class SimulationEngine:
@@ -676,12 +679,6 @@ class SimulationEngine:
             except Exception as e:
                 self._report_error("world advancement", e)
 
-            try:
-                for agent in self.agents:
-                    agent.memory.save_memories()
-            except Exception as e:
-                self._report_error("saving memories", e)
-
             # Step 14: Update statistics
             try:
                 self.stats["days_simulated"] += 1
@@ -1089,63 +1086,38 @@ class SimulationEngine:
             "recent_actions": agent.action_history[-5:] if agent.action_history else []
         }
 
+    def describe_save(self) -> Dict[str, Any]:
+        """What someone wants to know about a save before opening it."""
+        return {
+            "day": self.world.current_day,
+            "season": self.world.season,
+            "population": sum(agent.is_alive for agent in self.agents),
+            "age": self.civilisation.age,
+        }
+
+    def state_to_save(self) -> Dict[str, Any]:
+        """The whole world, but not where this run keeps its files or how fast it goes."""
+        return {name: value for name, value in vars(self).items() if name not in RUN_SETTINGS}
+
+    def restore_state(self, state: Dict[str, Any]) -> None:
+        for name, saved in state.items():
+            current = vars(self).get(name)
+            # A newer version may have given a system something the save does not know about.
+            if type(saved) is type(current) and hasattr(saved, "__dict__"):
+                vars(saved).update({key: value for key, value in vars(current).items() if key not in vars(saved)})
+            setattr(self, name, saved)
+
     def save_simulation(self, save_name: str) -> None:
-        """Save the complete simulation state."""
-        save_path = os.path.join(self.save_dir, save_name)
-        os.makedirs(save_path, exist_ok=True)
-        
-        # Save world state
-        self.world.save_to_file(os.path.join(save_path, "world_state.json"))
-        
-        # Save agents
-        agents_data = [agent.to_dict() for agent in self.agents]
-        with open(os.path.join(save_path, "agents.json"), 'w') as f:
-            json.dump(agents_data, f, indent=2)
-        
-        with open(os.path.join(save_path, "civilisation.json"), 'w') as f:
-            json.dump(self.civilisation.to_dict(), f, indent=2)
-        
-        # Save simulation stats
-        with open(os.path.join(save_path, "simulation_stats.json"), 'w') as f:
-            json.dump(self.stats, f, indent=2)
-        
-        print(f"💾 Simulation saved to {save_path}")
+        """Save the complete world: every person, memory and system."""
+        savegame.write(self.save_dir, save_name, savegame.capture(self), self.describe_save())
+        print(f"💾 Simulation saved to {os.path.join(self.save_dir, save_name)}")
 
     def load_simulation(self, save_name: str) -> bool:
-        """Load a previously saved simulation state."""
-        save_path = os.path.join(self.save_dir, save_name)
-        
+        """Continue a saved world exactly where it was. If that fails, this world stays as it is."""
         try:
-            # Load world state
-            world_file = os.path.join(save_path, "world_state.json")
-            if os.path.exists(world_file):
-                self.world = WorldState.load_from_file(world_file)
-            
-            # Load agents
-            agents_file = os.path.join(save_path, "agents.json")
-            if os.path.exists(agents_file):
-                with open(agents_file, 'r') as f:
-                    agents_data = json.load(f)
-                
-                self.agents = []
-                for agent_data in agents_data:
-                    agent = BaseAgent(agent_data, self.world.current_day)
-                    self.agents.append(agent)
-            
-            civilisation_file = os.path.join(save_path, "civilisation.json")
-            if os.path.exists(civilisation_file):
-                with open(civilisation_file, 'r') as f:
-                    self.civilisation.restore(json.load(f))
-            
-            # Load stats
-            stats_file = os.path.join(save_path, "simulation_stats.json")
-            if os.path.exists(stats_file):
-                with open(stats_file, 'r') as f:
-                    self.stats = json.load(f)
-            
-            print(f"📂 Simulation loaded from {save_path}")
-            return True
-            
-        except Exception as e:
-            print(f"❌ Failed to load simulation: {e}")
-            return False 
+            savegame.restore(self, savegame.read(self.save_dir, save_name))
+        except savegame.SaveError as e:
+            print(f"❌ {e}")
+            return False
+        print(f"📂 Simulation loaded from {os.path.join(self.save_dir, save_name)}")
+        return True

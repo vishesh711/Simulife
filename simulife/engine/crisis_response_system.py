@@ -380,7 +380,7 @@ class CrisisResponseSystem:
                         "crisis_name": crisis.name,
                         "crisis_type": crisis_type,
                         "severity": crisis.severity.value,
-                        "affected_locations": list(crisis.affected_locations),
+                        "affected_locations": sorted(crisis.affected_locations),
                         "affected_population": len(crisis.affected_population),
                         "day": current_day
                     })
@@ -883,7 +883,7 @@ class CrisisResponseSystem:
                     crisis.active_responses[response.id] = {
                         "strategy": strategy.value,
                         "started_day": current_day,
-                        "lead_agents": list(response.lead_agents)
+                        "lead_agents": sorted(response.lead_agents)
                     }
                     
                     events.append({
@@ -891,7 +891,7 @@ class CrisisResponseSystem:
                         "crisis_id": crisis.id,
                         "response_id": response.id,
                         "strategy": strategy.value,
-                        "lead_agents": list(response.lead_agents),
+                        "lead_agents": sorted(response.lead_agents),
                         "participating_agents": len(response.participating_agents),
                         "day": current_day
                     })
@@ -1403,7 +1403,7 @@ class CrisisResponseSystem:
             })
             
             # Update community resilience
-            for location in crisis.affected_locations:
+            for location in sorted(crisis.affected_locations):
                 if location not in self.resilience_capacities:
                     self.resilience_capacities[location] = self._create_initial_resilience_capacity(location)
                 
@@ -1455,7 +1455,7 @@ class CrisisResponseSystem:
                 crisis = self.active_crises.get(response.crisis_id) or self._get_historical_crisis(response.crisis_id)
                 
                 if crisis:
-                    for location in crisis.affected_locations:
+                    for location in sorted(crisis.affected_locations):
                         if location not in self.resilience_capacities:
                             self.resilience_capacities[location] = self._create_initial_resilience_capacity(location)
                         
@@ -1539,8 +1539,8 @@ class CrisisResponseSystem:
                     "started_day": crisis.started_day,
                     "resolved_day": crisis.resolved_day,
                     "resolution_method": crisis.resolution_method,
-                    "affected_locations": list(crisis.affected_locations),
-                    "affected_population": list(crisis.affected_population),
+                    "affected_locations": sorted(crisis.affected_locations),
+                    "affected_population": sorted(crisis.affected_population),
                     "lessons_learned": crisis.lessons_learned,
                     "peak_intensity": crisis.peak_intensity,
                     "total_responses": len(crisis.active_responses),

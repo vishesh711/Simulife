@@ -53,10 +53,13 @@ jobs:
       - name: Check the save
         run: |
           python - <<'EOF'
-          import json
-          save = "ci_saves/final_save_day_10"
-          assert json.load(open(f"{save}/world_state.json"))["current_day"] == 10
-          assert len(json.load(open(f"{save}/agents.json"))) == 5
+          import glob
+          from simulife.engine.simulation_loop import SimulationEngine
+          engine = SimulationEngine(sorted(glob.glob("data/agent_configs/*.json")), save_dir="ci_saves")
+          assert engine.load_simulation("final_save_day_10")
+          assert engine.world.current_day == 10 and len(engine.agents) >= 5
+          engine.run_day(verbose=False)
+          assert engine.world.current_day == 11 and not engine.system_errors, engine.system_errors
           EOF
       - name: Step the dashboard server from day 0 to day 1
         run: |
@@ -67,6 +70,16 @@ jobs:
           done
           curl -sf localhost:8000/api/simulation | grep '"day":0,'
           curl -sf -X POST localhost:8000/api/control/step
+          curl -sf localhost:8000/api/simulation | grep '"day":1,'
+      - name: Restart the server and continue on day 1
+        run: |
+          pkill -f api_server.py
+          sleep 3
+          python api_server.py &
+          for _ in $(seq 60); do
+            curl -sf localhost:8000/api/simulation && break
+            sleep 2
+          done
           curl -sf localhost:8000/api/simulation | grep '"day":1,'
 
   frontend:

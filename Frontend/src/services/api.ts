@@ -32,6 +32,8 @@ export interface SimulationState {
     technologies: number;
     culturalArtifacts: number;
   };
+  /** Why the last automatic save failed, if it did */
+  saveProblem: string | null;
   civilisation: {
     /** Such as "Age of farmers" */
     age: string;
@@ -125,6 +127,15 @@ export interface Wellbeing {
   agentsWithPurpose: number;
 }
 
+export interface SavedWorld {
+  name: string;
+  savedAt: string;
+  day: number;
+  season: string;
+  population: number;
+  age: string;
+}
+
 export type ControlAction = 'start' | 'pause' | 'step' | `day-length/${number}`;
 
 /** The server answered, but refused the request and said why. */
@@ -164,6 +175,25 @@ export const useSimulationControl = () => {
     mutationFn: (action: ControlAction) => apiCall(`/api/control/${action}`, { method: 'POST' }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: [LIVE_QUERY_KEY] }),
   });
+};
+
+export const useSaves = () => useLiveQuery<{ saves: SavedWorld[] }>('saves', '/api/saves');
+
+const post = <T>(endpoint: string, body?: unknown) =>
+  apiCall<T>(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  });
+
+/** Saving, opening and beginning worlds. */
+export const useWorldActions = () => {
+  const queryClient = useQueryClient();
+  const onSettled = () => queryClient.invalidateQueries({ queryKey: [LIVE_QUERY_KEY] });
+  const save = useMutation({ mutationFn: (name: string) => post('/api/saves', { name }), onSettled });
+  const open = useMutation({ mutationFn: (name: string) => post('/api/worlds/open', { name }), onSettled });
+  const begin = useMutation({ mutationFn: () => post('/api/worlds/new'), onSettled });
+  return { save, open, begin };
 };
 
 /** Refetches live data whenever the server announces a change. */

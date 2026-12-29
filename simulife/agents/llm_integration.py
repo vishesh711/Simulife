@@ -310,8 +310,8 @@ Keep changes realistic and gradual."""
             all_traits.extend(member.get('traits', []))
             all_goals.extend(member.get('goals', []))
         
-        common_traits = list(set(all_traits))
-        common_goals = list(set(all_goals))
+        common_traits = sorted(set(all_traits))
+        common_goals = sorted(set(all_goals))
         
         prompt = f"""A new group is forming led by {founder_context['name']}.
 

@@ -471,7 +471,7 @@ class EconomicEmergenceSystem:
             specializations.append(TradeGoodCategory.FOOD)  # Everyone needs/can trade food
         
         # Remove duplicates and limit to 3
-        return list(set(specializations))[:3]
+        return sorted(set(specializations), key=str)[:3]
     
     def _update_economic_agent_profile(self, agent: Any, current_day: int) -> None:
         """Update existing economic agent profile."""
@@ -565,7 +565,7 @@ class EconomicEmergenceSystem:
         # Occasionally remove inactive partnerships
         if random.random() < 0.05:  # 5% chance
             if econ_agent.trading_partners:
-                inactive_partner = random.choice(list(econ_agent.trading_partners))
+                inactive_partner = random.choice(sorted(econ_agent.trading_partners))
                 econ_agent.trading_partners.discard(inactive_partner)
     
     def _process_natural_trading(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
@@ -1003,7 +1003,7 @@ class EconomicEmergenceSystem:
                     "marketplace_name": marketplace.name,
                     "marketplace_type": marketplace_type.value,
                     "location": location,
-                    "founders": list(data["traders"]),
+                    "founders": sorted(data["traders"]),
                     "trade_volume": data["trade_volume"],
                     "day": current_day
                 })
@@ -1185,7 +1185,7 @@ class EconomicEmergenceSystem:
         complementarity = 0.0
         all_goods = set(origin_production.keys()) | set(dest_production.keys())
         
-        for good_id in all_goods:
+        for good_id in sorted(all_goods):
             origin_surplus = origin_production.get(good_id, 0) - origin_consumption.get(good_id, 0)
             dest_surplus = dest_production.get(good_id, 0) - dest_consumption.get(good_id, 0)
             

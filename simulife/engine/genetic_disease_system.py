@@ -351,7 +351,7 @@ class GeneticDiseaseSystem:
         # Get all diseases that either parent carries
         all_diseases = set(parent1_genetics.keys()) | set(parent2_genetics.keys())
         
-        for disease_id in all_diseases:
+        for disease_id in sorted(all_diseases):
             disease = self.diseases[disease_id]
             inherited_status = self._inherit_single_disease(
                 disease, parent1_genetics.get(disease_id), parent2_genetics.get(disease_id)
@@ -553,7 +553,7 @@ class GeneticDiseaseSystem:
         # Check for shared recessive diseases
         shared_diseases = set(agent1_genetics.keys()) & set(agent2_genetics.keys())
         
-        for disease_id in shared_diseases:
+        for disease_id in sorted(shared_diseases):
             disease = self.diseases[disease_id]
             
             if disease.inheritance_pattern == InheritancePattern.AUTOSOMAL_RECESSIVE:

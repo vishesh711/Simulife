@@ -1453,7 +1453,7 @@ class InterGroupDiplomacySystem:
                 active_diplomatic_groups.add(relation.group1_id)
                 active_diplomatic_groups.add(relation.group2_id)
         
-        for group_id in active_diplomatic_groups:
+        for group_id in sorted(active_diplomatic_groups):
             # Check if group needs more diplomatic agents
             current_agents = [a for a in self.diplomatic_agents.values() if a.representing_group == group_id]
             

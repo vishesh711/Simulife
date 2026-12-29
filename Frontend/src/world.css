@@ -322,6 +322,35 @@
 .speeds {
   display: flex;
 }
+.solid-button {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.solid-button:hover:enabled {
+  background: rgb(255 255 255 / 0.24);
+}
+.worlds form,
+.worlds .choices {
+  display: flex;
+  gap: 8px;
+}
+.worlds input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.3);
+  color: inherit;
+}
+.worlds .saves li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .text-button {
   font-weight: 700;
 }

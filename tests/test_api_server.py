@@ -141,7 +141,7 @@ def test_extinct_world_reports_zero_and_cannot_continue(serve):
     client, runner = serve(api_server.create_engine)
     for agent in runner.engine.agents:
         agent.is_alive = False
-    runner.snapshot = api_server.build_snapshot(runner.engine)
+    runner.moment = api_server.capture_moment(runner.engine)
     state = client.get("/api/simulation").json()
     assert (state["population"], state["deaths"]) == (0, 5)
     assert client.get("/api/wellbeing").json()["averageHealth"] is None
