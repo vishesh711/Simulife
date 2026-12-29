@@ -54,7 +54,7 @@ python main.py --days 5
 
 Python 3.10 or newer is required. The first run downloads a small text-embedding model (about 90 MB), so it needs an internet connection.
 
-### Dashboard
+### Watch the village live
 
 Start the server from the project folder:
 
@@ -70,7 +70,13 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. The simulation starts paused on day 0. Press **Play**, or **Step one day**.
+Open http://localhost:5173 in a browser with graphics acceleration. The village starts paused on its first morning.
+Press **Play** to watch everyone work, meet and talk. Drag to look around, scroll to move closer, and click a person to
+follow them. A day takes five minutes at normal speed.
+
+What people do and say comes from the simulation. Without a language model, their lines are composed from their real
+goals, moods, relationships and work. To let a model write them, copy `config.py.example` to `config.py` and add an API
+key.
 
 ### Tests
 

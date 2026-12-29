@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BookOpen, Pause, Play, SkipForward, Undo2 } from 'lucide-react';
+import { toast } from './ui/sonner';
+import { Chronicle } from './Chronicle';
+import { PersonPanel } from './PersonPanel';
+import { WorldCanvas } from './WorldCanvas';
+import {
+  ApiError, ControlAction, useAgents, useDay, useEvents, useMilestones, useSimulationControl, useSimulationState,
+  useSimulationWebSocket,
+} from '@/services/api';
+import { LiveDay, liveHour } from '@/world/schedule';
+import type { Live } from '@/world/World';
+
+const SPEEDS = [
+  { label: '1×', daySeconds: 300 },
+  { label: '2×', daySeconds: 150 },
+  { label: '4×', daySeconds: 75 },
+];
+
+const timeOfDay = (hour: number) => {
+  const clock = hour % 24;
+  if (clock < 5 || clock >= 22) return 'Night';
+  if (clock < 11.5) return 'Morning';
+  if (clock < 14) return 'Midday';
+  return clock < 18 ? 'Afternoon' : 'Evening';
+};
+
+const clockTime = (hour: number) => {
+  const minutes = Math.floor(((hour % 24) * 60) / 5) * 5;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+};
+
+/** Re-renders a few times a second, for the clock and the words being said. */
+const useTicks = () => {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((count) => count + 1), 250);
+    return () => clearInterval(timer);
+  }, []);
+};
+
+/** The living village, full screen, with a few quiet controls on top. */
+export const VillageView = () => {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [chronicleOpen, setChronicleOpen] = useState(false);
+  const simulationQuery = useSimulationState();
+  const agentsQuery = useAgents();
+  const dayQuery = useDay();
+  const eventsQuery = useEvents();
+  const milestonesQuery = useMilestones();
+  const { mutate: control, isPending } = useSimulationControl();
+  useSimulationWebSocket();
+  useTicks();
+
+  const state = simulationQuery.data;
+  const receivedAt = simulationQuery.dataUpdatedAt;
+  const agents = agentsQuery.data?.agents;
+  const day = dayQuery.data;
+
+  // Rebuilt only when people or their plans change, so polling does not disturb the scene.
+  const names = agents?.map((agent) => agent.name).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents) : null), [day, names]);
+  const hour = useCallback(
+    () => (state && day ? liveHour(state, day.day, receivedAt) : 0),
+    [state, day, receivedAt]
+  );
+  const live = useMemo<Live | null>(
+    () => (state && agents && liveDay ? { state, agents, day: liveDay, hour } : null),
+    [state, agents, liveDay, hour]
+  );
+
+  const error = simulationQuery.error ?? agentsQuery.error ?? dayQuery.error;
+  if (!live) {
+    return (
+      <main className="village">
+        <div className="world-notice">
+          {!error && <p>Waking the village…</p>}
+          {error instanceof ApiError && <p>{error.message}</p>}
+          {error && !(error instanceof ApiError) && (
+            <p>
+              Cannot reach the SimuLife server. Start it with <code>python api_server.py</code>
+            </p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const now = hour();
+  const act = (action: ControlAction) =>
+    control(action, { onError: (failure) => toast.error(`That did not work: ${failure.message}`) });
+  const running = live.state.isRunning;
+  const notBegun = live.state.day === 0;
+  const extinct = live.state.population === 0;
+  const person = live.agents.find((agent) => agent.name === selected);
+  const doing = (name: string) => live.day.at(name, now)?.text ?? '';
+  const select = (name: string | null) => {
+    setSelected(name);
+    if (name) setChronicleOpen(false);
+  };
+
+  const talks = live.day.talks
+    .map((talk) => ({ talk, line: LiveDay.lineAt(talk, now) }))
+    .filter(({ line }) => line >= 0);
+  const heard = person ? talks.find(({ talk }) => talk.participants.includes(person.name)) : talks[0];
+
+  return (
+    <main className="village">
+      <WorldCanvas live={live} selected={selected} onSelect={select} />
+
+      <div className="when">
+        <h1>{notBegun ? 'SimuLife' : `Day ${day!.day}`}</h1>
+        <p>
+          {timeOfDay(now)}, {clockTime(now)}
+        </p>
+        <p>
+          {live.state.season}, {live.state.weather}
+        </p>
+        {error && <p className="failure">Connection lost. Trying again…</p>}
+      </div>
+
+      {heard && (
+        <section className="panel talk" aria-label="Conversation" aria-live="off">
+          <p className="quiet">
+            {heard.talk.location === 'campfire' ? 'By the fire' : heard.talk.participants.join(' and ')}
+          </p>
+          {heard.talk.lines.slice(Math.max(0, heard.line - 2), heard.line + 1).map((line, index, shown) => (
+            <p key={`${heard.talk.id}-${heard.line - shown.length + index}`} className={index === shown.length - 1 ? 'saying' : 'said'}>
+              <button className="text-button" onClick={() => select(line.speaker)}>
+                {line.speaker}
+              </button>{' '}
+              {line.text}
+            </p>
+          ))}
+        </section>
+      )}
+
+      {chronicleOpen ? (
+        <Chronicle
+          state={live.state}
+          events={eventsQuery.data?.events ?? []}
+          milestones={milestonesQuery.data?.milestones ?? []}
+          onClose={() => setChronicleOpen(false)}
+        />
+      ) : person ? (
+        <PersonPanel
+          agent={person}
+          doing={doing(person.name)}
+          living={new Set(live.agents.map((agent) => agent.name))}
+          onSelect={select}
+          onClose={() => select(null)}
+        />
+      ) : (
+        <nav className="people" aria-label="Villagers">
+          {live.agents.map((agent) => (
+            <button key={agent.id} onClick={() => select(agent.name)}>
+              <strong>{agent.name}</strong>
+              <span>{doing(agent.name).replace(`${agent.name} `, '')}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <div className="controls">
+        {extinct ? (
+          <p>Nobody is left. The village has gone quiet.</p>
+        ) : (
+          <>
+            {notBegun && !running && <p>Press play to begin their first day.</p>}
+            <div className="panel control-bar">
+              <button
+                className="play"
+                onClick={() => act(running ? 'pause' : 'start')}
+                disabled={isPending}
+                aria-label={running ? 'Pause' : 'Play'}
+              >
+                {running ? <Pause size={20} /> : <Play size={20} />}
+              </button>
+              <button className="icon-button" onClick={() => act('step')} disabled={isPending} aria-label="Skip to the next day" title="Skip to the next day">
+                <SkipForward size={18} />
+              </button>
+              <div className="speeds" role="group" aria-label="Speed">
+                {SPEEDS.map(({ label, daySeconds }) => (
+                  <button key={label} aria-pressed={live.state.daySeconds === daySeconds} onClick={() => act(`day-length/${daySeconds}`)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {person && (
+                <button className="icon-button" onClick={() => select(null)} aria-label="Back to the village" title="Back to the village">
+                  <Undo2 size={18} />
+                </button>
+              )}
+              <button className="icon-button" aria-pressed={chronicleOpen} onClick={() => setChronicleOpen(!chronicleOpen)} aria-label="Chronicle" title="Chronicle">
+                <BookOpen size={18} />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </main>
+  );
+};

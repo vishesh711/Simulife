@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { bareGround, FIELD, heightAt, inField, riverX, WATER_LEVEL } from './layout';
+import type { SeasonLook } from './season';
+
+const NEAR = 85;
+const FAR = 900;
+const MASK_SIZE = 512;
+const MASK_EXTENT = 130;
+
+export const NOISE_GLSL = /* glsl */ `
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float valueNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float sum = 0.0, size = 0.5;
+  for (int i = 0; i < 5; i++) { sum += valueNoise(p) * size; p = p * 2.03 + 17.1; size *= 0.5; }
+  return sum;
+}`;
+
+export interface Textures {
+  grass: THREE.Texture;
+  dirt: THREE.Texture;
+  dirtNormal: THREE.Texture;
+}
+
+/** Land all the way to the mountains, and the river through it. */
+export class Terrain extends THREE.Group {
+  private readonly ground: Record<string, THREE.IUniform>;
+  private readonly river: Record<string, THREE.IUniform>;
+
+  constructor(textures: Textures) {
+    super();
+    this.ground = {
+      uGrassMap: { value: textures.grass },
+      uDirtMap: { value: textures.dirt },
+      uMask: { value: groundMask() },
+      uGrassTint: { value: new THREE.Color() },
+      uSnow: { value: 0 },
+      uWet: { value: 0 },
+    };
+    const material = groundMaterial(this.ground, textures.dirtNormal);
+    const near = new THREE.Mesh(landscape(NEAR, 190, 1), material);
+    const far = new THREE.Mesh(landscape(FAR, 260, 2.2, NEAR - 6), material);
+    near.receiveShadow = true;
+    this.river = {
+      uTime: { value: 0 },
+      uSky: { value: new THREE.Color() },
+      uSunColor: { value: new THREE.Color() },
+      uSunDirection: { value: new THREE.Vector3() },
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    };
+    this.add(near, far, new THREE.Mesh(riverSurface(), waterMaterial(this.river)));
+  }
+
+  setSeason(look: SeasonLook, wet: number) {
+    this.ground.uGrassTint.value.copy(look.grass);
+    this.ground.uSnow.value = look.snow;
+    this.ground.uWet.value = wet;
+  }
+
+  update(time: number, sky: THREE.Color, sunColor: THREE.Color, sunDirection: THREE.Vector3) {
+    this.river.uTime.value = time;
+    this.river.uSky.value.copy(sky);
+    this.river.uSunColor.value.copy(sunColor);
+    this.river.uSunDirection.value.copy(sunDirection);
+  }
+}
+
+/** A square of land. `bend` above 1 packs detail towards the middle; inside `sinkWithin` it dips out of sight. */
+const landscape = (extent: number, segments: number, bend: number, sinkWithin = 0) => {
+  const geometry = new THREE.PlaneGeometry(2, 2, segments, segments).rotateX(-Math.PI / 2);
+  const position = geometry.attributes.position;
+  const spread = (t: number) => Math.sign(t) * Math.abs(t) ** bend * extent;
+  for (let i = 0; i < position.count; i++) {
+    const x = spread(position.getX(i));
+    const z = spread(position.getZ(i));
+    const hidden = Math.max(Math.abs(x), Math.abs(z)) < sinkWithin;
+    position.setXYZ(i, x, heightAt(x, z) - (hidden ? 6 : 0), z);
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+};
+
+/** Red: bare earth. Green: ploughed field. */
+const groundMask = () => {
+  const data = new Uint8Array(MASK_SIZE * MASK_SIZE * 4);
+  for (let row = 0; row < MASK_SIZE; row++) {
+    for (let column = 0; column < MASK_SIZE; column++) {
+      const x = ((column + 0.5) / MASK_SIZE - 0.5) * MASK_EXTENT;
+      const z = ((row + 0.5) / MASK_SIZE - 0.5) * MASK_EXTENT;
+      const at = (row * MASK_SIZE + column) * 4;
+      data[at] = bareGround(x, z) * 255;
+      data[at + 1] = inField(x, z) ? 255 : 0;
+    }
+  }
+  const mask = new THREE.DataTexture(data, MASK_SIZE, MASK_SIZE);
+  mask.minFilter = mask.magFilter = THREE.LinearFilter;
+  mask.needsUpdate = true;
+  return mask;
+};
+
+const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: THREE.Texture) => {
+  const material = new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 0.6 });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, { uDirtNormal: { value: dirtNormal } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorld; varying vec3 vUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = position; vUp = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec3 vWorld; varying vec3 vUp;
+        uniform sampler2D uGrassMap, uDirtMap, uDirtNormal, uMask;
+        uniform vec3 uGrassTint; uniform float uSnow, uWet;
+        ${NOISE_GLSL}
+        // Two overlapping scales hide the repetition of the texture.
+        vec3 tiled(sampler2D map, vec2 p, float size) {
+          float blend = smoothstep(0.35, 0.65, valueNoise(p * 0.13));
+          return mix(texture2D(map, p / size).rgb, texture2D(map, (p.yx + 3.7) / (size * 1.37)).rgb, blend);
+        }`
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        vec2 ground = vWorld.xz;
+        float away = length(ground);
+        vec2 mask = away < ${(MASK_EXTENT / 2 - 1).toFixed(1)} ? texture2D(uMask, ground / ${MASK_EXTENT.toFixed(1)} + 0.5).rg : vec2(0.0);
+        vec3 grass = tiled(uGrassMap, ground, 3.0) * uGrassTint * (0.7 + 0.8 * fbm(ground * 0.06)) * 1.35;
+        vec3 dirt = tiled(uDirtMap, ground, 2.6) * vec3(0.95, 0.85, 0.72);
+        float furrow = 0.62 + 0.38 * smoothstep(0.1, 0.8, abs(fract(ground.y / 1.3 - 0.1) - 0.5) * 2.0);
+        dirt = mix(dirt, dirt * furrow * 0.75, mask.g);
+        // Below the bank the bed is dark mud.
+        dirt *= mix(0.45, 1.0, smoothstep(-0.9, -0.3, vWorld.y));
+        float ragged = fbm(ground * 0.05) - 0.5;
+        float steep = 1.0 - vUp.y;
+        float high = vWorld.y + ragged * 60.0;
+        float stone = max(smoothstep(0.17, 0.32, steep + ragged * 0.12), smoothstep(85.0, 125.0, high));
+        float strata = fbm(vec2(vWorld.y * 0.13 + ragged * 6.0, (ground.x + ground.y) * 0.025));
+        vec3 rock = vec3(0.21, 0.20, 0.19) * (0.25 + 1.1 * strata + 0.6 * fbm(ground * 0.3 + vWorld.y * 0.2));
+        // From afar, forest darkens the lower slopes.
+        vec3 woods = mix(grass, uGrassTint * vec3(0.10, 0.15, 0.06), smoothstep(120.0, 260.0, away) * smoothstep(0.28, 0.5, fbm(ground * 0.018) + 0.12 * fbm(ground * 0.4)));
+        vec3 land = mix(woods, rock, stone);
+        land = mix(land, dirt, mask.r);
+        land *= 1.0 - 0.35 * uWet * (1.0 - stone);
+        float peak = smoothstep(128.0, 150.0, high + strata * 40.0 - 20.0) * (1.0 - smoothstep(0.42, 0.62, steep + strata * 0.25));
+        float cover = uSnow * smoothstep(1.02 - uSnow * 0.75, 1.1 - uSnow * 0.35, 0.45 + fbm(ground * 0.35) * 0.9) * (1.0 - 0.45 * mask.r);
+        cover *= smoothstep(-0.7, -0.2, vWorld.y) * (1.0 - smoothstep(0.35, 0.6, steep));
+        land = mix(land, vec3(0.86, 0.89, 0.94), max(peak, cover));
+        diffuseColor.rgb *= land;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `
+        float bump = max(mask.r, 0.25) * (1.0 - smoothstep(20.0, 60.0, length(vViewPosition)));
+        vec2 tilt = (texture2D(uDirtNormal, ground / 2.6).xy * 2.0 - 1.0) * bump * 0.8;
+        normal = normalize(normal + mat3(viewMatrix) * vec3(tilt.x, 0.0, -tilt.y));`
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1.0, 0.55, uWet * mask.r);');
+  };
+  return material;
+};
+
+const riverSurface = () => {
+  const steps = 160;
+  const halfWidth = 9;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const z = (i / steps - 0.5) * 900;
+    positions.push(riverX(z) - halfWidth, WATER_LEVEL, z, riverX(z) + halfWidth, WATER_LEVEL, z);
+    if (i < steps) indices.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  return geometry;
+};
+
+const waterMaterial = (uniforms: Record<string, THREE.IUniform>) =>
+  new THREE.ShaderMaterial({
+    uniforms,
+    fog: true,
+    transparent: true,
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      #include <fog_pars_vertex>
+      void main() {
+        vWorld = position;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vWorld;
+      uniform float uTime; uniform vec3 uSky, uSunColor, uSunDirection;
+      #include <fog_pars_fragment>
+      ${NOISE_GLSL}
+      float waves(vec2 p) {
+        return valueNoise(p * vec2(1.1, 0.7) + vec2(0.0, -uTime * 0.55)) + 0.5 * valueNoise(p * 2.7 + vec2(uTime * 0.2, -uTime * 0.9))
+          + 0.25 * valueNoise(p * 6.1 + vec2(-uTime * 0.3, -uTime * 1.3));
+      }
+      void main() {
+        vec2 p = vWorld.xz;
+        float e = 0.12, here = waves(p);
+        float calm = 1.0 / (1.0 + distance(cameraPosition, vWorld) * 0.03);
+        vec3 normal = normalize(vec3((here - waves(p + vec2(e, 0.0))) * calm, 1.1, (here - waves(p + vec2(0.0, e))) * calm));
+        vec3 view = normalize(cameraPosition - vWorld);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+        vec3 deep = vec3(0.045, 0.085, 0.075) * (0.25 + uSky * 1.2);
+        vec3 color = mix(deep, uSky, clamp(fresnel + 0.08, 0.0, 1.0));
+        color += uSunColor * pow(max(dot(reflect(-uSunDirection, normal), view), 0.0), 220.0) * 1.5;
+        gl_FragColor = vec4(color, mix(0.82, 0.97, fresnel));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+
+export const cropRows = () => {
+  const rows: number[] = [];
+  for (let z = FIELD.z - FIELD.depth / 2 + 0.7; z < FIELD.z + FIELD.depth / 2; z += 1.3) rows.push(Math.round(z / 1.3) * 1.3);
+  return rows;
+};

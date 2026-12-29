@@ -55,7 +55,7 @@ class SimulationRunner:
         self.snapshot: Optional[Dict[str, Any]] = None
         self.problem = "The simulation is still loading"
         self.is_running = False
-        self.day_seconds = 180.0
+        self.day_seconds = 300.0
         self.day_progress = 0.0  # 0 at dawn, 1 at the next dawn
         self.clients: List[WebSocket] = []
         self._day_lock = asyncio.Lock()

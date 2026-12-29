@@ -1,17 +1,15 @@
 # SimuLife Frontend
 
-A beautiful, real-time dashboard for monitoring the SimuLife multi-agent simulation.
+The live 3D village: a realistic valley where the simulation's agents are people who walk, work, talk and sleep.
 
-## Features
+## What you see
 
-- **Real-time Observatory Dashboard** - Live simulation monitoring with WebSocket connections
-- **3D World Visualization** - Interactive 3D world view using React Three Fiber
-- **Wellbeing** - Average health, couples, pregnancies, life purpose
-- **Agent Inspector** - Health, emotions, goals, relationships, skills and recent memories
-- **Control Panel** - Start, pause, or step the simulation by one day
-- **Civilization Status** - Population, phase progress, groups
-- **Recent Events** - Live event feed
-- **Milestone Tracker** - Civilization advancement tracking
+- **The world** - Village, forest, river, fields and mountains, with day and night, the engine's seasons and its weather
+- **The people** - Everyone does what the engine decided for them, and says what it wrote, at the same moment for every viewer
+- **A person** - Click someone to follow them and see their health, mood, goal, relationships, skills and memories
+- **Conversation** - Speech bubbles, and the talk so far in the corner
+- **Chronicle** - Population, events and milestones
+- **Controls** - Play, pause, skip to the next day, and speed
 
 ## Technology Stack
 
@@ -20,7 +18,7 @@ A beautiful, real-time dashboard for monitoring the SimuLife multi-agent simulat
 - **Tailwind CSS** for styling
 - **shadcn/ui** component library
 - **React Query** for efficient data fetching and caching
-- **React Three Fiber** for 3D visualization
+- **three.js** for the 3D world, with trees from **EZ-Tree**
 - **WebSockets** for real-time updates
 
 ## Getting Started
@@ -59,11 +57,12 @@ The frontend connects to these backend endpoints:
 
 - `GET /api/simulation` - Current simulation state
 - `GET /api/agents` - All living agents
+- `GET /api/day` - What everyone does and says during the current day
 - `GET /api/events` - Recent simulation events
 - `GET /api/wellbeing` - Health, couples, pregnancies, life purpose
 - `GET /api/milestones` - Every milestone, with the day it was reached
 - `POST /api/control/{action}` - Control simulation (`start`, `pause`, `step`)
-- `POST /api/control/speed/{speed}` - Days to simulate per second
+- `POST /api/control/day-length/{seconds}` - How long one day takes to watch
 - `WebSocket /ws` - Announces when there is new data to fetch
 
 While no simulation is loaded, the data endpoints answer `503` with the reason. There is no sample data.
@@ -90,42 +89,20 @@ VITE_WS_URL=ws://localhost:8000/ws
 
 ```
 src/
-├── components/          # React components
-│   ├── ui/             # Base UI components (shadcn/ui)
-│   ├── AgentInspector.tsx
-│   ├── ErrorBoundary.tsx
-│   ├── MilestoneTracker.tsx
-│   ├── ObservatoryDashboard.tsx
-│   └── WorldView3D.tsx
-├── services/           # API services
-│   └── api.ts         # SimuLife API integration
-├── hooks/             # Custom React hooks
-├── pages/             # Page components
-└── lib/               # Utilities
+├── components/          # VillageView (the page), WorldCanvas, PersonPanel, Chronicle
+│   └── ui/             # Base UI components (shadcn/ui)
+├── services/api.ts     # SimuLife API integration
+└── world/
+    ├── World.ts        # Renderer, camera, labels and clicks
+    ├── layout.ts       # Where everything is, and how people walk there
+    ├── schedule.ts     # Turns the engine's day into where everyone is at any hour
+    ├── poses.ts        # Body language
+    ├── people.ts       # Bodies and tools
+    └── terrain.ts, nature.ts, village.ts, sky.ts, season.ts, noise.ts
+public/world/           # Models and textures (see CREDITS.md)
 ```
 
-## Features in Detail
-
-### Real-time Dashboard
-
-- **Live Metrics**: Population, events, technologies, cultural artifacts
-- **WebSocket Connection**: Real-time updates with connection status indicator
-- **Beautiful Animations**: Smooth transitions and visual feedback
-
-### Agent Inspector
-
-Click any agent to see detailed information:
-- Basic stats (age, location, health, energy)
-- Emotional state, goals and life purpose
-- Relationships
-- Skills and memories
-
-### 3D World View
-
-- Interactive 3D visualization of the simulation world
-- Agent positions and movements
-- Marked locations
-- Environmental features
+The people's models are built by `tools/build_people.py`.
 
 ## Contributing
 

@@ -33,6 +33,14 @@ def test_talks_are_between_the_people_present(engine):
             assert not any("{" in line["text"] for line in talk.lines)
 
 
+def test_babies_do_not_talk(engine):
+    baby = engine.agents[0]
+    baby.age = 1
+    engine.run_day(verbose=False)
+    assert {a.kind for a in engine.daily_life.activities if a.agent == baby.name} == {"rest"}
+    assert all(baby.name not in talk.participants for talk in engine.daily_life.conversations)
+
+
 def test_village_feeds_itself_and_stays_healthy(engine):
     for _ in range(60):
         engine.run_day(verbose=False)

@@ -27,6 +27,8 @@ SECOND_WORK = (14.25, 16.75)
 AFTERNOON_TALK = (17.0, 18.75)
 CAMPFIRE = (19.25, 21.75)
 
+TALKING_AGE = 4
+
 
 @dataclass(frozen=True)
 class Work:
@@ -261,9 +263,7 @@ class DailyLife:
 
     def _meet(self, world: Any, people: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
         """Pair people up. Close friends and outgoing people find each other more often."""
-        free = sorted(people, key=lambda agent: -trait(agent, "extraversion") - random.random())
-        spots = ["village_center", "river", "fields", "forest"]
-        random.shuffle(spots)
+        free = sorted(self._talkers(people, hours), key=lambda agent: -trait(agent, "extraversion") - random.random())
         while free:
             speaker = free.pop(0)
             if not free or (random.random() > 0.55 + 0.45 * trait(speaker, "extraversion")):
@@ -271,7 +271,8 @@ class DailyLife:
                 continue
             partner = max(free, key=lambda other: closeness(speaker, other) + random.random())
             free.remove(partner)
-            location = spots[len(self.conversations) % len(spots)]
+            together = speaker.location == partner.location
+            location = speaker.location if together else "village_center"
             self._talk(world, [speaker, partner], location, hours, worked)
 
     def _rest(self, agent: Any, hours: Tuple[float, float]) -> None:
@@ -282,7 +283,16 @@ class DailyLife:
         )
 
     def _gather_at_fire(self, world: Any, people: List[Any], worked: Dict[str, str]) -> None:
-        self._talk(world, people, "campfire", CAMPFIRE, worked)
+        talkers = self._talkers(people, CAMPFIRE)
+        if talkers:
+            self._talk(world, talkers, "campfire", CAMPFIRE, worked)
+
+    def _talkers(self, people: List[Any], hours: Tuple[float, float]) -> List[Any]:
+        """Those old enough to talk. The smallest ones rest at home meanwhile."""
+        for agent in people:
+            if agent.age < TALKING_AGE:
+                self._rest(agent, hours)
+        return [agent for agent in people if agent.age >= TALKING_AGE]
 
     def _talk(
         self, world: Any, people: List[Any], location: str, hours: Tuple[float, float], worked: Dict[str, str]
@@ -355,7 +365,7 @@ class DailyLife:
         prompt = (
             f"Villagers in a small pre-industrial village are talking. It is {world.season} and {world.weather}.\n"
             f"{cast}\nRecent events: {news}\nTopic: {topic}. Mood: {tone}.\n\n"
-            f"Write what they say: {4 if len(people) == 2 else len(people) + 2} short spoken lines, each under 20 words,"
+            f"Write what they say: {4 if len(people) == 2 else len(people) + 2} spoken lines, each under 20 words,"
             " in character, reacting to each other. One per line, exactly in the form\nName: words"
         )
         names = {agent.name.lower(): agent.name for agent in people}

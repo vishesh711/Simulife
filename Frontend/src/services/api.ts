@@ -9,13 +9,6 @@ import { useEffect, useState } from 'react';
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 const WS_URL = import.meta.env.VITE_WS_URL || API_BASE_URL.replace(/^http/, 'ws') + '/ws';
 
-export interface MapLocation {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-}
-
 export interface SimulationState {
   day: number;
   season: string;
@@ -28,8 +21,10 @@ export interface SimulationState {
   phaseProgress: number;
   nextMilestones: string[];
   isRunning: boolean;
-  /** Target days per second */
-  speed: number;
+  /** How many real seconds one day takes to watch */
+  daySeconds: number;
+  /** How much of the current day has passed, from 0 to 1 */
+  dayProgress: number;
   totalEvents: number;
   worldStats: {
     groups: number;
@@ -37,7 +32,6 @@ export interface SimulationState {
     technologies: number;
     culturalArtifacts: number;
   };
-  locations: MapLocation[];
   /** Failures so far, by engine system */
   systemErrors: Record<string, number>;
 }
@@ -49,7 +43,6 @@ export interface Agent {
   age: number;
   gender: string;
   location: string;
-  position: { x: number; y: number };
   groups: string[];
   health: number;
   energy: number;
@@ -77,6 +70,34 @@ export interface SimulationEvent {
   location: string;
 }
 
+/** Hours run from 6 at dawn to 22 at night. */
+export interface Activity {
+  agent: string;
+  kind: string;
+  location: string;
+  start: number;
+  end: number;
+  description: string;
+  conversation: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  participants: string[];
+  location: string;
+  start: number;
+  end: number;
+  topic: string;
+  tone: 'warm' | 'neutral' | 'hostile';
+  lines: { speaker: string; text: string }[];
+}
+
+export interface Day {
+  day: number;
+  activities: Activity[];
+  conversations: Conversation[];
+}
+
 export interface Wellbeing {
   couples: number;
   pregnancies: number;
@@ -92,7 +113,7 @@ export interface Milestone {
   achievedDay: number | null;
 }
 
-export type ControlAction = 'start' | 'pause' | 'step';
+export type ControlAction = 'start' | 'pause' | 'step' | `day-length/${number}`;
 
 /** The server answered, but refused the request and said why. */
 export class ApiError extends Error {}
@@ -121,6 +142,7 @@ const useLiveQuery = <T>(name: string, endpoint: string) =>
 
 export const useSimulationState = () => useLiveQuery<SimulationState>('simulation', '/api/simulation');
 export const useAgents = () => useLiveQuery<{ agents: Agent[] }>('agents', '/api/agents');
+export const useDay = () => useLiveQuery<Day>('day', '/api/day');
 export const useEvents = () => useLiveQuery<{ events: SimulationEvent[] }>('events', '/api/events?limit=30');
 export const useWellbeing = () => useLiveQuery<Wellbeing>('wellbeing', '/api/wellbeing');
 export const useMilestones = () => useLiveQuery<{ milestones: Milestone[] }>('milestones', '/api/milestones');
