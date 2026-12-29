@@ -9,23 +9,32 @@ talk and whether it brought them closer.
 """
 
 import json
+import random
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from ..agents.llm_integration import LLMProvider, ModelError
+from ..agents.llm_integration import LLMProvider, UnusableAnswer
 
 MAX_TOKENS = 4000
 MAX_LINES = 10
 MAX_LINE_LENGTH = 200
 
-INSTRUCTIONS = """You write the dialogue for a living simulation of a small village before the age of machines.
+INSTRUCTIONS = """You write the dialogue for a living simulation of early humans who build their own civilisation.
 Below are the villagers and today's talks, in the order they happen. Write what people say in each talk.
 
-- Speak like real people: plain, short sentences, sometimes unfinished, funny, stubborn or evasive. No speeches.
+- Speak like real people who have known each other for years: funny, stubborn, evasive, sometimes unfinished.
+- Vary the length. Some lines are two words, but most have 8 to 20, with a concrete detail: a thing, a place, a smell, what someone did.
+- Nobody announces an aim, a feeling or a trait. It shows in what they ask for, complain about or avoid.
+  Flat: "I want to lead the band." "You speak well." "I trust you."
+  Alive: "Three of us at the river and nobody watching the meat. Who decided that?" "Nobody decided. That's how it goes here." "Then maybe somebody should."
+  The example only shows the manner. Never reuse its words.
+- Each talk has a spark that sets it off. Follow it, but fit it to the work each of them really did before the talk. Whoever was in the forest did not spoil a stone in the village.
+  Then let something small change by the last line: a promise, a refusal, a secret, a laugh.
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
+- What someone thought this morning may slip out, or be hidden.
 - Build on what they remember of each other. Do not repeat an earlier talk.
-- People know only what has already happened at that hour, and nothing about our time.
+- People know only what has already happened at that hour, and nothing about our time. No word or comparison from a later age.
 - Use only the villagers and facts given. Do not invent deaths, births, disasters or new people.
 - A talk between two people has 5 to 7 lines. A talk by the fire has 7 to 10, and most of those present speak.
 - Every line has at most 22 words. Only spoken words, no stage directions.
@@ -46,10 +55,16 @@ class WrittenTalk:
 
 
 def write_day(
-    provider: LLMProvider, world: Any, people: List[Any], activities: List[Any], talks: List[Any]
+    provider: LLMProvider,
+    world: Any,
+    people: List[Any],
+    activities: List[Any],
+    talks: List[Any],
+    way_of_life: str = "",
+    thoughts: Optional[Dict[str, str]] = None,
 ) -> Dict[str, WrittenTalk]:
     """The day's talks by conversation id. Talks the model got wrong are left out. Raises ModelError if all are."""
-    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks)}"
+    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life, thoughts or {})}"
     answer = parse_json(provider.generate_response(prompt, max_tokens=MAX_TOKENS, temperature=None))
     written = {}
     rows = answer.get("talks")
@@ -61,21 +76,26 @@ def write_day(
             if result:
                 written[talk.id] = result
     if not written:
-        raise ModelError("The model's answer could not be used.")
+        raise UnusableAnswer("The model's answer could not be used.")
     return written
 
 
-def describe_day(world: Any, people: List[Any], activities: List[Any], talks: List[Any]) -> str:
-    recent = [event.description for event in world.events if event.day >= world.current_day - 3][-3:]
+def describe_day(
+    world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str, thoughts: Dict[str, str]
+) -> str:
+    recent = recent_events(world, 3)
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
+    if way_of_life:
+        parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
     parts.append("\nVILLAGERS")
-    parts += [describe_person(agent, activities) for agent in people]
+    parts += [describe_person(agent, activities, thoughts) for agent in people]
     parts.append("\nTALKS")
     by_name = {agent.name: agent for agent in people}
     for number, talk in enumerate(talks, 1):
         place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
         parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
+        parts.append(f"   Spark: {spark(talk, activities)}")
         if len(talk.participants) == 2:
             for name, other in (talk.participants, talk.participants[::-1]):
                 for memory in memories_of(by_name[name], other):
@@ -83,18 +103,71 @@ def describe_day(world: Any, people: List[Any], activities: List[Any], talks: Li
     return "\n".join(parts)
 
 
-def describe_person(agent: Any, activities: List[Any]) -> str:
+def recent_events(world: Any, limit: int) -> List[str]:
+    """What happened in the last days. The routine notes about older events say nothing and are left out."""
+    happened = [event.description for event in world.events if event.day >= world.current_day - 3]
+    return [text for text in happened if "deals with the aftermath of" not in text][-limit:]
+
+
+# What sets a talk off, for {a} and {b}. By the fire {a} and {b} are two of those present.
+SPARKS = {
+    "warm": [
+        "{a} teases {b} about how today's work went",
+        "{a} asks {b} for help with tomorrow's work, and {b} wants something in return",
+        "{b} notices that something bothers {a}, who first denies it",
+        "{a} did a part of today's work badly and admits it to {b}",
+        "{a} saw something odd while working and {b} does not quite believe it",
+        "{a} and {b} disagree about how a job should be done",
+    ],
+    "neutral": [
+        "{a} needs a favour from {b} and does not like asking",
+        "{a} thinks {b} did less than their share today",
+        "{a} is curious about {b} and asks a question that is a little too personal",
+        "{b} gives {a} advice that nobody asked for",
+        "{a} and {b} both think they know the better way to do today's work",
+    ],
+    "hostile": [
+        "{a} blames {b} for something that went wrong with today's work",
+        "{a} has to ask {b} for something, and {b} enjoys it",
+        "{a} overheard what {b} said about them",
+        "{a} tries to make peace, but {b} is not ready",
+    ],
+}
+
+
+def spark(talk: Any, activities: List[Any]) -> str:
+    """Why two people start talking, and what each of them really did just before."""
+    a, b = random.sample(talk.participants, 2)
+    text = random.choice(SPARKS[talk.tone]).format(a=a, b=b) + "."
+    for name in (a, b):
+        done = [
+            activity.description
+            for activity in activities
+            if activity.agent == name and activity.kind != "talk" and activity.end <= talk.start
+        ]
+        if done:
+            text += f" Before this: {done[-1]}."
+    return text
+
+
+def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str]) -> str:
+    work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
+    thought = f' Thought this morning: "{thoughts[agent.name]}"' if thoughts.get(agent.name) else ""
+    return f"{describe_state(agent)} Today: {'; '.join(work) or 'nothing much'}.{thought}"
+
+
+def describe_state(agent: Any) -> str:
+    """Who someone is and how they are doing."""
     # Imported here because daily_life uses this module.
     from .daily_life import infinitive, relationship_word
 
-    work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
     bonds = [f"{name} ({relationship_word(value)})" for name, value in agent.relationships.items()]
     state = "ill or hurt" if agent.health < 0.4 else "weak" if agent.health < 0.7 else "healthy"
     tired = ", exhausted" if agent.energy < 0.3 else ""
     return (
         f"- {agent.name}, {agent.gender}, {agent.age}. {', '.join(agent.traits)}. "
         f"Feels {agent.emotion}, {state}{tired}. Wants to {infinitive(agent)}. "
-        f"Knows {', '.join(bonds) or 'nobody well'}. Today: {'; '.join(work) or 'nothing much'}."
+        f"Knows {', '.join(bonds) or 'nobody well'}."
     )
 
 
@@ -116,7 +189,7 @@ def parse_json(text: str) -> Dict[str, Any]:
     try:
         answer = json.loads(text[start : end + 1], strict=False)
     except ValueError:
-        raise ModelError("The model's answer could not be used.") from None
+        raise UnusableAnswer("The model's answer could not be used.") from None
     return answer if isinstance(answer, dict) else {}
 
 

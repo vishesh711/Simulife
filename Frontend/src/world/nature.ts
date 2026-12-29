@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Tree } from '@dgreenheck/ez-tree';
-import { bareGround, distance, FIELD, heightAt, HUTS, inField, PATHS, Point, riverX, WORK_SPOTS } from './layout';
+import { bareGround, CART, distance, FIELD, heightAt, HUTS, inField, PATHS, PEN, Point, riverX, WORK_SPOTS } from './layout';
 import { fractal, seededRandom, smoothstep } from './noise';
 import type { SeasonLook } from './season';
 import { cropRows } from './terrain';
@@ -78,6 +78,10 @@ const firstMesh = (gltf: GLTF) => {
 export class Meadow extends THREE.Group {
   private readonly grass: THREE.InstancedMesh;
   private readonly crops: THREE.InstancedMesh;
+  /** What grows where the field will be */
+  private readonly wild: THREE.InstancedMesh;
+  private look: SeasonLook | null = null;
+  private farmed = false;
   private readonly flowers = new THREE.Group();
   private readonly cropSpots: { x: number; z: number; turn: number; size: number }[] = [];
 
@@ -95,6 +99,8 @@ export class Meadow extends THREE.Group {
 
     this.grass = instances(geometry, material(), 60000);
     this.grass.receiveShadow = true;
+    this.wild = instances(geometry, this.grass.material as THREE.Material, 6000);
+    this.wild.receiveShadow = true;
     const shade = new THREE.Color();
     for (let tries = 0; tries < 110000 && this.grass.count < 60000; tries++) {
       const reach = 5 + 62 * random() ** 0.75;
@@ -107,7 +113,9 @@ export class Meadow extends THREE.Group {
       const height = (0.07 + 0.15 * random()) * (0.45 + lush);
       const width = 0.15 + 0.1 * random();
       const light = 0.5 + 0.3 * random();
-      place(this.grass, standing(x, z, random() * 6.3, new THREE.Vector3(width, height, width), 0.02), shade.setRGB(light, light, light * 0.85));
+      const field = inField(x, z);
+      if (field && this.wild.count >= 6000) continue;
+      place(field ? this.wild : this.grass, standing(x, z, random() * 6.3, new THREE.Vector3(width, height, width), 0.02), shade.setRGB(light, light, light * 0.85));
     }
 
     this.crops = instances(geometry, material(), 3000);
@@ -128,7 +136,7 @@ export class Meadow extends THREE.Group {
         const patch = patches[tries % patches.length];
         const x = patch.x + (random() - 0.5) * 7;
         const z = patch.z + (random() - 0.5) * 7;
-        if (bareGround(x, z) < 0.15) spots.push(standing(x, z, random() * 6.3, 0.16 + random() * 0.14));
+        if (bareGround(x, z) < 0.15 && !inField(x, z)) spots.push(standing(x, z, random() * 6.3, 0.16 + random() * 0.14));
       }
       const bounds = new THREE.Box3().setFromObject(flower);
       const normalize = new THREE.Matrix4()
@@ -142,15 +150,22 @@ export class Meadow extends THREE.Group {
         this.flowers.add(mesh);
       });
     }
-    this.add(this.grass, this.crops, this.flowers);
+    this.add(this.grass, this.wild, this.crops, this.flowers);
+  }
+
+  setField(farmed: boolean) {
+    this.farmed = farmed;
+    if (this.look) this.setSeason(this.look);
   }
 
   setSeason(look: SeasonLook) {
+    this.look = look;
     (this.grass.material as THREE.MeshLambertMaterial).color.copy(look.grass).multiplyScalar(0.95).lerp(new THREE.Color('#ffffff'), look.snow * 0.5);
     this.grass.visible = look.snow < 0.9;
+    this.wild.visible = this.grass.visible && !this.farmed;
     this.flowers.visible = look.flowers && look.snow === 0;
     (this.crops.material as THREE.MeshLambertMaterial).color.copy(look.crops.color);
-    this.crops.visible = look.crops.height > 0;
+    this.crops.visible = this.farmed && look.crops.height > 0;
     this.crops.count = 0;
     for (const { x, z, turn, size } of this.cropSpots) {
       place(this.crops, standing(x, z, turn, new THREE.Vector3(0.16, 0.5 * size * look.crops.height, 0.16)));
@@ -284,6 +299,8 @@ const plantTrees = () => {
     ...Object.values(PATHS).flatMap(([a, b]) =>
       Array.from({ length: 9 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 8, z: a.z + ((b.z - a.z) * i) / 8, radius: 3 }))
     ),
+    { x: PEN.x, z: PEN.z, radius: 7.5 },
+    { ...CART, radius: 3 },
     { x: 25, z: -15, radius: 3.5 },
     { x: 1, z: -35, radius: 6 },
   ];

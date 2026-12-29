@@ -925,20 +925,20 @@ class TechnologySystem:
                 
                 if innovation_type == InnovationType.IMPROVEMENT:
                     # Improve existing technology
-                    tech_to_improve = random.choice(list(known_techs))
+                    tech_to_improve = random.choice(sorted(known_techs))
                     innovation = self._create_improvement_innovation(agent, tech_to_improve, current_day)
                     
                 elif innovation_type == InnovationType.COMBINATION:
                     # Combine two technologies
                     if len(known_techs) >= 2:
-                        techs_to_combine = random.sample(list(known_techs), 2)
+                        techs_to_combine = random.sample(sorted(known_techs), 2)
                         innovation = self._create_combination_innovation(agent, techs_to_combine, current_day)
                     else:
                         continue
                 
                 elif innovation_type == InnovationType.ADAPTATION:
                     # Adapt existing technology for new use
-                    tech_to_adapt = random.choice(list(known_techs))
+                    tech_to_adapt = random.choice(sorted(known_techs))
                     innovation = self._create_adaptation_innovation(agent, tech_to_adapt, current_day)
                 
                 else:
@@ -987,7 +987,7 @@ class TechnologySystem:
                 
                 if potential_students:
                     student = random.choice(potential_students)
-                    tech_to_teach = random.choice(list(agent_techs))
+                    tech_to_teach = random.choice(sorted(agent_techs))
                     
                     # Check if student already knows this technology
                     if not self._agent_knows_technology(student.name, tech_to_teach):
@@ -1312,7 +1312,7 @@ class TechnologySystem:
                 
                 teachable_techs = teacher_techs - student_techs
                 if teachable_techs:
-                    tech_to_teach = random.choice(list(teachable_techs))
+                    tech_to_teach = random.choice(sorted(teachable_techs))
                     self._add_technology_knowledge(student.name, tech_to_teach, 0.6)
                     
                     events.append({
@@ -1790,7 +1790,7 @@ class TechnologySystem:
         techs_b = self.group_technologies.get(group_b, set())
         
         # Calculate technology gap
-        tech_gap = list(techs_a - techs_b) if len(techs_a) > len(techs_b) else list(techs_b - techs_a)
+        tech_gap = sorted(techs_a - techs_b) if len(techs_a) > len(techs_b) else sorted(techs_b - techs_a)
         
         if len(tech_gap) < 2:  # Need significant gap
             return None
@@ -1855,7 +1855,7 @@ class TechnologySystem:
         
         total_bonus = 1.0
         
-        for tech_id in entity_techs:
+        for tech_id in sorted(entity_techs):
             if tech_id in self.technology_advantages:
                 tech_advantages = self.technology_advantages[tech_id]
                 if advantage_type in tech_advantages:

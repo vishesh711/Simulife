@@ -5,12 +5,22 @@ Handles vector-based memory storage and retrieval using FAISS.
 
 from sentence_transformers import SentenceTransformer
 import faiss
-import os
 import numpy as np
-import json
-import pickle
+from collections import Counter, defaultdict
+from heapq import nlargest
 from datetime import datetime
 from typing import List, Dict, Any, Optional
+
+EMBEDDING_DIM = 384  # of all-MiniLM-L6-v2
+_encoders: Dict[Any, Any] = {}
+
+
+def encoder(model_name: str) -> Any:
+    """The text encoder, loaded once and shared by everyone."""
+    key = (SentenceTransformer, model_name)
+    if key not in _encoders:
+        _encoders[key] = SentenceTransformer(model_name)
+    return _encoders[key]
 
 
 class Memory:
@@ -39,37 +49,30 @@ class Memory:
 class MemoryManager:
     """Manages vector-based memory storage and retrieval for an agent."""
     
-    def __init__(self, agent_name: str, model_name: str = "all-MiniLM-L6-v2", 
-                 memory_dir: str = "data/memory_faiss"):
+    def __init__(self, agent_name: str, model_name: str = "all-MiniLM-L6-v2"):
         self.agent_name = agent_name
-        self.model = SentenceTransformer(model_name)
-        self.embedding_dim = 384  # Dimension for all-MiniLM-L6-v2
-        self.index = faiss.IndexFlatL2(self.embedding_dim)
+        self.model_name = model_name
         self.memories: List[Memory] = []
-        self.memory_dir = memory_dir
-        self.memory_file = os.path.join(memory_dir, f"{agent_name}_memories.json")
-        self.index_file = os.path.join(memory_dir, f"{agent_name}_index.faiss")
-        
-        # Create memory directory if it doesn't exist
-        os.makedirs(memory_dir, exist_ok=True)
-        
-        # Load existing memories if available
-        self.load_memories()
+        # Kept up to date with every memory, so that looking back stays fast after years
+        self._by_day: Dict[int, List[Memory]] = defaultdict(list)
+        self._by_type: Dict[str, List[Memory]] = defaultdict(list)
+        self._emotions: Counter = Counter()
+        self._total_importance = 0.0
+        # Search by meaning, filled when someone first searches
+        self.index = faiss.IndexFlatL2(EMBEDDING_DIM)
 
     def store_memory(self, content: str, importance: float = 1.0, 
                     emotion: str = "neutral", day: int = 0, 
                     memory_type: str = "experience") -> None:
-        """Store a new memory with vector embedding. The engine saves to disk once a day."""
-        memory = Memory(content, importance, emotion, day, memory_type)
-        
-        # Create embedding
-        embedding = self.model.encode([content])[0]
-        
-        # Add to FAISS index
-        self.index.add(np.array([embedding], dtype=np.float32))
-        
-        # Add to memory list
+        """Store a new memory."""
+        self._keep(Memory(content, importance, emotion, day, memory_type))
+
+    def _keep(self, memory: Memory) -> None:
         self.memories.append(memory)
+        self._by_day[memory.day].append(memory)
+        self._by_type[memory.memory_type].append(memory)
+        self._emotions[memory.emotion] += 1
+        self._total_importance += memory.importance
 
     def recall_memories(self, query: str, top_k: int = 5, 
                        memory_type: Optional[str] = None,
@@ -78,8 +81,15 @@ class MemoryManager:
         if len(self.memories) == 0:
             return []
         
-        # Create query embedding
-        query_embedding = self.model.encode([query])[0]
+        # Bring the index up to date. People repeat themselves, so each text is encoded once.
+        model = encoder(self.model_name)
+        new_texts = [memory.content for memory in self.memories[self.index.ntotal:]]
+        if new_texts:
+            unique = list(dict.fromkeys(new_texts))
+            vectors = dict(zip(unique, model.encode(unique)))
+            self.index.add(np.array([vectors[text] for text in new_texts], dtype=np.float32))
+        
+        query_embedding = model.encode([query])[0]
         
         # Search FAISS index
         distances, indices = self.index.search(
@@ -108,13 +118,10 @@ class MemoryManager:
 
     def get_recent_memories(self, days: int = 3, limit: int = 10) -> List[Memory]:
         """Get recent memories from the last N days."""
-        current_day = max([m.day for m in self.memories]) if self.memories else 0
-        cutoff_day = current_day - days
+        cutoff_day = max(self._by_day, default=0) - days
         
-        recent = [m for m in self.memories if m.day >= cutoff_day]
-        recent.sort(key=lambda x: (x.day, x.importance), reverse=True)
-        
-        return recent[:limit]
+        recent = [m for day, memories in self._by_day.items() if day >= cutoff_day for m in memories]
+        return nlargest(limit, recent, key=lambda x: (x.day, x.importance))
 
     def get_important_memories(self, threshold: float = 0.7, limit: int = 10) -> List[Memory]:
         """Get the most important memories."""
@@ -125,10 +132,7 @@ class MemoryManager:
 
     def get_memories_by_type(self, memory_type: str, limit: int = 10) -> List[Memory]:
         """Get memories of a specific type."""
-        type_memories = [m for m in self.memories if m.memory_type == memory_type]
-        type_memories.sort(key=lambda x: (x.day, x.importance), reverse=True)
-        
-        return type_memories[:limit]
+        return nlargest(limit, self._by_type.get(memory_type, []), key=lambda x: (x.day, x.importance))
 
     def reflect_on_memories(self, reflection_prompt: str) -> str:
         """Create a reflection based on stored memories."""
@@ -147,36 +151,14 @@ class MemoryManager:
         
         return f"Reflecting on recent experiences:\n{memory_text}"
 
-    def save_memories(self) -> None:
-        """Save memories and FAISS index to disk."""
-        # Save memories as JSON
-        memory_data = [memory.to_dict() for memory in self.memories]
-        with open(self.memory_file, 'w') as f:
-            json.dump(memory_data, f, indent=2)
-        
-        # Save FAISS index
-        if self.index.ntotal > 0:
-            faiss.write_index(self.index, self.index_file)
+    def state_to_save(self) -> Dict[str, Any]:
+        """Only the memories themselves. Everything else follows from them."""
+        return {"agent_name": self.agent_name, "model_name": self.model_name, "memories": self.memories}
 
-    def load_memories(self) -> None:
-        """Load memories and FAISS index from disk."""
-        if os.path.exists(self.memory_file):
-            with open(self.memory_file, 'r') as f:
-                memory_data = json.load(f)
-            
-            for data in memory_data:
-                memory = Memory(
-                    content=data["content"],
-                    importance=data["importance"],
-                    emotion=data["emotion"],
-                    day=data["day"],
-                    memory_type=data["memory_type"]
-                )
-                self.memories.append(memory)
-        
-        # Load FAISS index
-        if os.path.exists(self.index_file) and len(self.memories) > 0:
-            self.index = faiss.read_index(self.index_file)
+    def restore_state(self, state: Dict[str, Any]) -> None:
+        self.__init__(state["agent_name"], state["model_name"])
+        for memory in state["memories"]:
+            self._keep(memory)
 
     def get_memory_stats(self) -> Dict[str, Any]:
         """Get statistics about stored memories."""
@@ -185,10 +167,8 @@ class MemoryManager:
         
         return {
             "total_memories": len(self.memories),
-            "memory_types": {t: len([m for m in self.memories if m.memory_type == t]) 
-                           for t in set(m.memory_type for m in self.memories)},
-            "avg_importance": sum(m.importance for m in self.memories) / len(self.memories),
-            "emotion_distribution": {e: len([m for m in self.memories if m.emotion == e]) 
-                                   for e in set(m.emotion for m in self.memories)},
-            "day_range": (min(m.day for m in self.memories), max(m.day for m in self.memories))
-        } 
+            "memory_types": {kind: len(memories) for kind, memories in self._by_type.items()},
+            "avg_importance": self._total_importance / len(self.memories),
+            "emotion_distribution": dict(self._emotions),
+            "day_range": (min(self._by_day), max(self._by_day))
+        }

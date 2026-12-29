@@ -74,10 +74,32 @@ Open http://localhost:5173 in a browser with graphics acceleration. The village 
 Press **Play** to watch everyone work, meet and talk. Drag to look around, scroll to move closer, and click a person to
 follow them. A day takes five minutes at normal speed.
 
+### Saving worlds
+
+The village is saved every day by itself, and continues where it was when you start the server again. Open **Worlds**
+(the globe) to save it under a name, go back to a saved world, or begin a new one. The world you leave is kept as
+"Previous world". A save holds everything: people, memories, relationships, pregnancies, groups and discoveries, so a
+world goes on exactly as if you had never left. API keys are never saved.
+
+Saves are folders in `data/saves`. Delete a folder to delete that save. Saves made by earlier versions did not hold
+the whole world and can no longer be opened.
+
+### A civilisation from nothing
+
+The people start as a small band of gatherers with fire, stone tools and tents of hide. Nothing else is given to them.
+Whoever hunts, digs, builds or watches the sky gets ideas from that work, and one day somebody works something out: the
+bow, pottery, huts, farming, the well, herding, weaving, copper, the wheel, writing, laws, bronze and iron. Each step
+follows from earlier ones, as it did in human history, and changes how they live and what stands in the village.
+The Chronicle lists what they have found out, who did it, and when people did the same in our own past. The path from
+the bow to iron takes about a year of village time, where real people needed tens of thousands of years.
+
+Dates are what archaeologists currently think. Some early ones, such as the first bows, are still debated.
+`simulife/engine/civilisation.py` holds the whole path.
+
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 
-### Let an AI model write the conversations
+### Let an AI model decide and speak for them
 
 Get a free API key for [Nemotron 3.5 Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) from
 NVIDIA, and set it before you start the server:
@@ -89,9 +111,13 @@ export NVIDIA_API_KEY="your-key-here"
 On Windows, use `$env:NVIDIA_API_KEY="your-key-here"` in PowerShell. `GROQ_API_KEY` and `OPENAI_API_KEY` work the same
 way, and `config.py.example` shows how to choose another model or one on your own computer.
 
-The model writes each day in one request, knowing everyone's character, mood, goals, work and memories of each other.
+Every morning, one request lets the model decide what each person does: their work, whom they look for at noon, and
+sometimes a new aim in life. Click someone to read what they were thinking. People can only do what they already know
+how to do. When food, water or firewood run low, some have to go and get it, so a bad decision cannot end the village.
+
+A second request writes the day's talks, knowing everyone's character, mood, goals, work and memories of each other.
 What people take away from a talk becomes a memory, and can bring them closer or drive them apart. The villagers'
-details are sent to the service you choose. If it fails, people fall back to the simple lines and the page says why.
+details are sent to the service you choose. If it fails, people fall back to habit and simple lines, and the page says why.
 
 ### Tests
 
@@ -110,7 +136,7 @@ python -m pytest
 
 **Key Points:**
 - ✅ **Works immediately** without any API keys using intelligent MockLLMProvider
-- 🔧 **Optional LLM integration** with NVIDIA, Groq or OpenAI, which then writes all conversations
+- 🔧 **Optional LLM integration** with NVIDIA, Groq or OpenAI, which then decides what people do and writes what they say
 - 📈 **5/9 development phases complete** with sophisticated agent behaviors
 - 🧬 **Reproduction system** with genetic inheritance and family trees
 - 🎭 **Advanced events** including cultural, political, and discovery mechanics
@@ -152,7 +178,6 @@ data/
 │   ├── kara.json             # Sample agent: Kara (ambitious rival)
 │   ├── nyla.json             # Sample agent: Nyla (wise healer)
 │   └── theron.json           # Sample agent: Theron (young explorer)
-├── memory_faiss/             # Agent memory storage
 └── saves/                    # Simulation save files
 
 main.py                       # Main entry point

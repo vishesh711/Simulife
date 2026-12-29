@@ -306,6 +306,14 @@ const ACTIONS: Record<string, (body: Body, time: number, now: Performance) => vo
     body.arm('R', 0.35 + 0.35 * tug, 0.95, -0.05, 0, 0.6);
     body.arm('L', 0.5 + 0.3 * tug, 0.85, -0.25);
   },
+  well: (body, time, now) => ACTIONS.water(body, time, now),
+  hunt: (body, time, now) => {
+    look(body, time, now);
+    body.crouch(0.18);
+    body.turn('spine04', 0.12);
+    body.arm('R', 0.35, 0.95, 0.05, 0.05);
+    body.arm('L', 0.6, 0.6, 0.05);
+  },
   explore: look,
   guard: (body, time, now) => {
     look(body, time * 0.8, { ...now, seed: now.seed * 0.2 });

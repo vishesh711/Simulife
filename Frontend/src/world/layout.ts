@@ -27,6 +27,12 @@ export const WELL: Point = { x: -6.5, z: -6.5 };
 export const BENCH: Point = { x: -8, z: 4.5 };
 export const TABLE: Point = { x: 7.5, z: 4.8 };
 export const STUMP: Point = { x: 21, z: -15 };
+export const HIDE_RACK: Point = { x: -6.6, z: 8.2 };
+export const KILN: Point = { x: -10.4, z: 6.7 };
+export const FURNACE: Point = { x: -9.3, z: 9.4 };
+export const CART: Point = { x: 12.6, z: 10.2 };
+export const LAW_STONE: Point = { x: 4.4, z: -7.6 };
+export const PEN = { x: 23, z: 29.5, width: 10, depth: 7 };
 
 /** Homes stand in a ring around the fire, leaving room for the paths out. */
 export const HUTS = [-26, 27, -56, 84, 146, -126].map((degrees, index) => {
@@ -74,7 +80,7 @@ export const heightAt = (x: number, z: number) => {
   return bank * height + (1 - bank) * -2.2;
 };
 
-/** How worn the ground is: 1 is bare earth, 0 untouched grass. */
+/** How worn the ground is: 1 is bare earth, 0 untouched grass. The field comes on top once there is one. */
 export const bareGround = (x: number, z: number) => {
   const ragged = (fractal(x * 0.55, z * 0.55, 3) - 0.5) * 3.2;
   let bare = 1 - smoothstep(4.5, 7.5, Math.hypot(x, z) + ragged);
@@ -90,7 +96,7 @@ export const bareGround = (x: number, z: number) => {
   }
   bare = Math.max(bare, 0.75 * (1 - smoothstep(1.5, 5, distance({ x, z }, STUMP) + ragged)));
   bare = Math.max(bare, 0.9 * (1 - smoothstep(SHORE + 0.2, SHORE + 2.2, Math.abs(x - riverX(z)) + ragged * 0.4)));
-  return Math.max(bare, inField(x, z, ragged * 0.2) ? 1 : 0);
+  return bare;
 };
 
 export const inField = (x: number, z: number, margin = 0) =>
@@ -129,6 +135,8 @@ const atBank = (z: number): Spot => ({ x: riverX(z) + SHORE, z, heading: -Math.P
 export const WORK_SPOTS: Record<string, Spot[]> = {
   water: [atBank(3), atBank(5.5), atBank(0.5)],
   fish: [atBank(-6), atBank(10), atBank(-9), atBank(13)],
+  well: [0.7, 2.6, 4.4].map((angle) => facing(WELL.x + Math.sin(angle) * 1.35, WELL.z + Math.cos(angle) * 1.35, WELL.x, WELL.z)),
+  hunt: [facing(36, -24, 60, -40), facing(20, -31, 26, -60), facing(39, -12, 70, -16), facing(29, -34, 40, -60)],
   forage: [facing(25, -20, 27, -21), facing(29, -17, 30, -15), facing(23, -24, 22, -26), facing(31, -22, 33, -22)],
   herbs: [facing(18, -22, 17, -24), facing(27, -27, 28, -29), facing(15, -27, 14, -28), facing(33, -18, 35, -18)],
   wood: [facing(STUMP.x - 0.95, STUMP.z + 0.3, STUMP.x, STUMP.z), facing(26, -12.5, 27.2, -12.5)],
@@ -146,7 +154,7 @@ export const WORK_SPOTS: Record<string, Spot[]> = {
 };
 
 /** Work that takes people from spot to spot instead of keeping them at one. */
-export const ROAMING = new Set(['forage', 'herbs', 'farm', 'explore', 'guard']);
+export const ROAMING = new Set(['hunt', 'forage', 'herbs', 'farm', 'explore', 'guard']);
 
 const MEETING_POINTS: Record<Place, Point[]> = {
   village_center: [{ x: 4.6, z: -2.6 }, { x: -4.8, z: 3.4 }, { x: 2.4, z: 6.4 }, { x: -3.2, z: -5.6 }],
@@ -171,6 +179,11 @@ const OBSTACLES: (Point & { radius: number })[] = [
   { ...BENCH, radius: 1.5 },
   { ...TABLE, radius: 1.4 },
   { ...STUMP, radius: 1.1 },
+  { ...KILN, radius: 1.3 },
+  { ...FURNACE, radius: 1.1 },
+  { ...HIDE_RACK, radius: 1.1 },
+  { ...CART, radius: 1.7 },
+  { ...LAW_STONE, radius: 0.8 },
   ...HUTS.map((hut) => ({ x: hut.x, z: hut.z, radius: hut.radius + 0.9 })),
 ];
 

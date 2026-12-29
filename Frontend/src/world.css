@@ -128,6 +128,20 @@
   font-size: 18px;
 }
 
+.discovery {
+  position: absolute;
+  top: 196px;
+  left: 22px;
+  width: min(300px, calc(50% - 200px));
+  padding: 14px 18px 16px;
+}
+.discovery h2 {
+  font-size: 22px;
+}
+.discovery p + p {
+  margin-top: 8px;
+}
+
 .people {
   position: absolute;
   top: 24px;
@@ -308,6 +322,38 @@
 .speeds {
   display: flex;
 }
+.solid-button {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.solid-button:hover:enabled {
+  background: rgb(255 255 255 / 0.24);
+}
+.worlds form,
+.worlds .choices {
+  display: flex;
+  gap: 8px;
+}
+.worlds input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.3);
+  color: inherit;
+}
+.worlds .saves li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.thought {
+  font: italic 500 19px/1.35 'Alegreya', serif;
+}
 .text-button {
   font-weight: 700;
 }
@@ -325,6 +371,17 @@
   }
   .when p {
     font-size: 16px;
+  }
+  .discovery {
+    top: 138px;
+    left: 10px;
+    width: calc(42% - 16px);
+  }
+  .discovery .quiet {
+    display: none;
+  }
+  .discovery h2 {
+    font-size: 18px;
   }
   .people {
     top: 14px;

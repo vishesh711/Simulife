@@ -469,7 +469,7 @@ class GroupDynamicsSystem:
         collective_memory = CollectiveMemory(
             group_name=group_name,
             shared_knowledge=shared_knowledge,
-            cultural_artifacts=list(set(cultural_artifacts)),
+            cultural_artifacts=sorted(set(cultural_artifacts)),
             traditions=[],
             myths_and_stories=[f"Foundation of {group_name} on day {current_day}"],
             values=self._determine_group_values(founders, group_type),
@@ -507,7 +507,7 @@ class GroupDynamicsSystem:
         if group_type in type_values:
             values.extend(type_values[group_type][:2])
         
-        return list(set(values))[:5]  # Maximum 5 values
+        return sorted(set(values))[:5]  # Maximum 5 values
     
     def _process_group_maintenance(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
         """Process daily maintenance activities for existing groups."""
@@ -1336,7 +1336,7 @@ class GroupDynamicsSystem:
                 "type": "knowledge_shared",
                 "group_name": group_name,
                 "new_knowledge": list(new_knowledge.keys()),
-                "contributors": list(set(knowledge_contributors)),
+                "contributors": sorted(set(knowledge_contributors)),
                 "day": current_day
             }
         

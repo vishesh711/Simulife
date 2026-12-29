@@ -14,6 +14,7 @@ from simulife.agents.llm_integration import (
     default_llm_config,
 )
 from simulife.engine.daily_life import DailyLife
+from simulife.engine.dialogue_writer import recent_events
 
 
 @pytest.fixture
@@ -22,18 +23,23 @@ def engine(make_engine):
 
 
 class ScriptedModel(LLMProvider):
+    """Answers the morning's request for decisions with `decisions`, and the request for talks with `answer`."""
+
     model = "scripted"
 
-    def __init__(self, answer):
-        self.answer, self.prompts = answer, []
+    def __init__(self, answer, decisions="{}"):
+        self.answer, self.decisions = answer, decisions
+        self.prompts, self.morning_prompts = [], []
 
     def generate_response(self, prompt, max_tokens=150, temperature=None):
-        self.prompts.append(prompt)
-        return self.answer(prompt) if callable(self.answer) else self.answer
+        morning = prompt.startswith("You decide")
+        (self.morning_prompts if morning else self.prompts).append(prompt)
+        answer = self.decisions if morning else self.answer
+        return answer(prompt) if callable(answer) else answer
 
 
-def live(engine, answer) -> ScriptedModel:
-    model = ScriptedModel(answer)
+def live(engine, answer="{}", decisions="{}") -> ScriptedModel:
+    model = ScriptedModel(answer, decisions)
     for agent in engine.agents:
         agent.brain.provider = model
     engine.run_day(verbose=False)
@@ -119,6 +125,16 @@ def test_long_or_messy_lines_are_tidied(engine):
     lines = engine.daily_life.conversations[0].lines
     assert lines[0]["text"] == "Hello there." and len(lines) == 10
     assert len(lines[1]["text"]) <= 200
+
+
+def test_a_service_that_is_down_is_asked_only_once(engine):
+    def down(_):
+        raise ModelError("NVIDIA could not be reached.")
+
+    model = live(engine, for_every_talk(engine), decisions=down)
+    assert len(model.morning_prompts) == 1 and model.prompts == []
+    assert engine.daily_life.model_problem == engine.daily_life.plan_problem == "NVIDIA could not be reached."
+    assert engine.daily_life.conversations[-1].lines
 
 
 def test_failing_service_is_reported_and_the_day_goes_on(engine):
@@ -218,3 +234,19 @@ def test_missing_key_says_which_one(monkeypatch):
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     with pytest.raises(ValueError, match="NVIDIA_API_KEY"):
         create_llm_provider("nvidia")
+
+
+def test_every_talk_gets_a_spark(engine):
+    prompt = live(engine).prompts[0]
+    sparks = [line for line in prompt.splitlines() if line.startswith("   Spark: ")]
+    assert len(sparks) == len(engine.daily_life.conversations)
+    morning = {a.agent: a.description for a in engine.daily_life.activities if a.start == 7}
+    for conversation, line in zip(engine.daily_life.conversations, sparks):
+        if conversation.start < 14:  # at noon, both come from their morning's work
+            assert all(f"Before this: {morning[name]}." in line for name in conversation.participants)
+
+
+def test_routine_notes_are_no_news(engine):
+    for text in ("A wolf came close", "The community deals with the aftermath of Mentorship Forms"):
+        engine.world.add_agent_event(["Kara"], "social", text, "forest")
+    assert recent_events(engine.world, 1) == ["A wolf came close"]

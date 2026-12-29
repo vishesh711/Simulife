@@ -142,8 +142,7 @@ class BaseAgent:
         self.pregnancies = config.get("pregnancies", [])
         
         # LLM brain for intelligent decision-making
-        provider = create_llm_provider(**(config.get("llm_config") or default_llm_config()))
-        self.brain = LLMAgentBrain(provider)
+        self.brain = self._make_brain(config.get("llm_config"))
         
         # Status tracking
         self.is_alive = config.get("is_alive", True)
@@ -152,6 +151,18 @@ class BaseAgent:
         
         # Store initial config for reference
         self.initial_config = config.copy()
+
+    @staticmethod
+    def _make_brain(llm_config: Optional[Dict[str, Any]] = None) -> LLMAgentBrain:
+        return LLMAgentBrain(create_llm_provider(**(llm_config or default_llm_config())))
+
+    def state_to_save(self) -> Dict[str, Any]:
+        """Everything except the connection to a language model, which holds the API key."""
+        return {name: value for name, value in vars(self).items() if name != "brain"}
+
+    def restore_state(self, state: Dict[str, Any]) -> None:
+        vars(self).update(state)
+        self.brain = self._make_brain()
 
     def reflect(self, world_context: Optional[str] = None) -> str:
         """

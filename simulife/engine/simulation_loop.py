@@ -12,7 +12,10 @@ from typing import Dict, List, Any, Optional, Tuple
 from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
+from . import savegame
+from .civilisation import Civilisation
 from .daily_life import DailyLife
+from .newcomers import traveller
 from .advanced_events import AdvancedEventSystem
 from .cultural_system import CulturalSystem
 from .resource_system import ResourceSystem
@@ -52,6 +55,8 @@ from .emotional_complexity_system import EmotionalComplexitySystem
 # Phase Detection System
 from .phase_detector import PhaseDetector
 
+RUN_SETTINGS = {"save_dir", "agent_config_paths", "tick_delay", "load_errors"}
+
 
 class SimulationEngine:
     """
@@ -74,7 +79,8 @@ class SimulationEngine:
         self.family_manager = FamilyManager()
         
         # Initialize advanced event system
-        self.daily_life = DailyLife()
+        self.civilisation = Civilisation()
+        self.daily_life = DailyLife(self.civilisation)
         self.event_system = AdvancedEventSystem()
         
         # Initialize Phase 3 completion systems
@@ -171,6 +177,10 @@ class SimulationEngine:
         self.system_errors[system] = self.system_errors.get(system, 0) + 1
         print(f"ERROR in {system}: {error}")
 
+    def _announce(self, names: List[str], event_type: str, news: str, importance: float = 0.8) -> None:
+        """Tell the village, so that people talk about it."""
+        self.world.add_agent_event(names, event_type, news, "village_center", importance)
+
     def _update_population_stats(self) -> None:
         """Update world population statistics."""
         if self.agents:
@@ -254,6 +264,13 @@ class SimulationEngine:
                 for agent in self.agents:
                     self.resource_system.initialize_agent_resources(agent)
                 interactions = self.daily_life.live_day(self.world, self.agents)
+                discovery = self.daily_life.discovery
+                if discovery:
+                    self._announce([discovery["by"]], "discovery", discovery["news"], 1.0)
+                    if verbose:
+                        print(f"   💡 Discovery: {discovery['news']}")
+                self.environmental_system.housing = self.civilisation.housing
+                self.environmental_system.warmth = self.civilisation.warmth
                 self._process_debates(interactions)
                 day_summary["interactions"] = interactions
             except Exception as e:
@@ -541,6 +558,10 @@ class SimulationEngine:
                 romance_events = self.love_romance_system.process_daily_romantic_development(
                     self.agents, self.world.current_day)
                 day_summary["romance_events"] = romance_events
+                for event in romance_events:
+                    if event["type"] in ("engagement", "marriage_ceremony"):
+                        news = "want to marry" if event["type"] == "engagement" else "got married"
+                        self._announce(event["couple"], event["type"], f"{' and '.join(event['couple'])} {news}")
             except Exception as e:
                 self._report_error("romance system", e)
                 romance_events = []
@@ -593,6 +614,13 @@ class SimulationEngine:
                 self._report_error("births", e)
                 new_births = []
                 day_summary["new_births"] = []
+
+            # Step 10c: Travellers may settle in a small village
+            try:
+                day_summary["newcomers"] = [newcomer.name for newcomer in self._welcome_newcomers(verbose)]
+            except Exception as e:
+                self._report_error("newcomers", e)
+                day_summary["newcomers"] = []
 
             # Step 11: Check for emergent phenomena (factions, beliefs, etc.)
             try:
@@ -650,12 +678,6 @@ class SimulationEngine:
                 self._update_population_stats()
             except Exception as e:
                 self._report_error("world advancement", e)
-
-            try:
-                for agent in self.agents:
-                    agent.memory.save_memories()
-            except Exception as e:
-                self._report_error("saving memories", e)
 
             # Step 14: Update statistics
             try:
@@ -882,56 +904,48 @@ class SimulationEngine:
         }
 
     def _process_reproduction_attempts(self, verbose: bool = False) -> List[Dict[str, Any]]:
-        """Process potential reproduction between agents with genetic considerations."""
+        """Married couples may conceive, with genetic considerations."""
         new_conceptions = []
         
-        # Look for agents who might reproduce
-        adult_agents = [a for a in self.agents if a.is_alive and a.age >= 18]
-        
-        for i, agent1 in enumerate(adult_agents):
-            for agent2 in adult_agents[i+1:]:
-                # Check if they have a suitable relationship
-                relationship = agent1.relationships.get(agent2.name, "stranger")
-                
-                if relationship in ["friend", "partner", "spouse"]:
-                    # Check genetic compatibility
-                    compatibility, risk_factor, warnings = self.genetic_disease_system.check_reproduction_compatibility(
-                        agent1, agent2)
-                    
-                    # Base reproduction chance
-                    base_chance = 0.05  # 5% chance per day for suitable couples
-                    
-                    # Modify chance based on genetic compatibility
-                    if not compatibility:
-                        base_chance *= 0.5  # Reduced chance if genetic issues
-                    
-                    # Health-based modifications
-                    health_factor = (agent1.health + agent2.health) / 2
-                    base_chance *= health_factor
-                    
-                    if random.random() < base_chance:
-                        # Attempt reproduction - now creates pregnancy instead of immediate birth
-                        pregnancy_data = self.family_manager.attempt_reproduction(
-                            agent1, agent2, self.world.current_day, self)
-                        
-                        if pregnancy_data:
-                            # Pregnancy successfully started!
-                            conception_event = {
-                                "mother": pregnancy_data["mother"],
-                                "father": pregnancy_data["father"],
-                                "conception_day": pregnancy_data["conception_day"],
-                                "due_date": pregnancy_data["due_date"],
-                                "location": agent1.location,
-                                "expected_babies": pregnancy_data["baby_count"]
-                            }
-                            
-                            new_conceptions.append(conception_event)
-                            
-                            if verbose:
-                                print(f"   🤰 Conception: {pregnancy_data['mother']} is pregnant with {pregnancy_data['father']}'s child")
-                                print(f"      Due date: Day {pregnancy_data['due_date']} (in {pregnancy_data['gestation_days']} days)")
+        for agent1, agent2 in self.love_romance_system.married_couples(self.agents):
+            compatible, _, _ = self.genetic_disease_system.check_reproduction_compatibility(agent1, agent2)
+            if not compatible and random.random() < 0.5:
+                continue  # Reduced chance if genetic issues
+            
+            pregnancy_data = self.family_manager.attempt_reproduction(
+                agent1, agent2, self.world.current_day, self)
+            if not pregnancy_data:
+                continue
+            
+            new_conceptions.append({
+                "mother": pregnancy_data["mother"],
+                "father": pregnancy_data["father"],
+                "conception_day": pregnancy_data["conception_day"],
+                "due_date": pregnancy_data["due_date"],
+                "location": agent1.location,
+                "expected_babies": pregnancy_data["baby_count"]
+            })
+            self._announce([pregnancy_data["mother"], pregnancy_data["father"]], "pregnancy",
+                           f"{pregnancy_data['mother']} and {pregnancy_data['father']} are expecting a child")
+            
+            if verbose:
+                print(f"   🤰 Conception: {pregnancy_data['mother']} is pregnant with {pregnancy_data['father']}'s child")
+                print(f"      Due date: Day {pregnancy_data['due_date']} (in {pregnancy_data['gestation_days']} days)")
         
         return new_conceptions
+
+    def _welcome_newcomers(self, verbose: bool = False) -> List[BaseAgent]:
+        """Add whoever arrives today to the village."""
+        config = traveller(self.world, self.agents)
+        if config is None:
+            return []
+        newcomer = BaseAgent(config, self.world.current_day)
+        self.resource_system.initialize_agent_resources(newcomer)
+        self.agents.append(newcomer)
+        self._announce([newcomer.name], "arrival", f"{newcomer.name} came over the mountains and wants to stay")
+        if verbose:
+            print(f"   🎒 Arrival: {newcomer.name}, {newcomer.age}, settles in the village")
+        return [newcomer]
 
     def _process_births(self, verbose: bool = False) -> List[Dict[str, Any]]:
         """Check for pregnancies that are due and deliver babies."""
@@ -940,6 +954,8 @@ class SimulationEngine:
         for birth in births:
             # Update statistics
             self.stats["agent_births"] += 1
+            self._announce([birth["child_name"], *birth["parents"]], "birth",
+                           f"{birth['child_name']} was born to {' and '.join(birth['parents'])}", 0.9)
             
             if verbose:
                 if birth["is_multiple"]:
@@ -1070,55 +1086,38 @@ class SimulationEngine:
             "recent_actions": agent.action_history[-5:] if agent.action_history else []
         }
 
+    def describe_save(self) -> Dict[str, Any]:
+        """What someone wants to know about a save before opening it."""
+        return {
+            "day": self.world.current_day,
+            "season": self.world.season,
+            "population": sum(agent.is_alive for agent in self.agents),
+            "age": self.civilisation.age,
+        }
+
+    def state_to_save(self) -> Dict[str, Any]:
+        """The whole world, but not where this run keeps its files or how fast it goes."""
+        return {name: value for name, value in vars(self).items() if name not in RUN_SETTINGS}
+
+    def restore_state(self, state: Dict[str, Any]) -> None:
+        for name, saved in state.items():
+            current = vars(self).get(name)
+            # A newer version may have given a system something the save does not know about.
+            if type(saved) is type(current) and hasattr(saved, "__dict__"):
+                vars(saved).update({key: value for key, value in vars(current).items() if key not in vars(saved)})
+            setattr(self, name, saved)
+
     def save_simulation(self, save_name: str) -> None:
-        """Save the complete simulation state."""
-        save_path = os.path.join(self.save_dir, save_name)
-        os.makedirs(save_path, exist_ok=True)
-        
-        # Save world state
-        self.world.save_to_file(os.path.join(save_path, "world_state.json"))
-        
-        # Save agents
-        agents_data = [agent.to_dict() for agent in self.agents]
-        with open(os.path.join(save_path, "agents.json"), 'w') as f:
-            json.dump(agents_data, f, indent=2)
-        
-        # Save simulation stats
-        with open(os.path.join(save_path, "simulation_stats.json"), 'w') as f:
-            json.dump(self.stats, f, indent=2)
-        
-        print(f"💾 Simulation saved to {save_path}")
+        """Save the complete world: every person, memory and system."""
+        savegame.write(self.save_dir, save_name, savegame.capture(self), self.describe_save())
+        print(f"💾 Simulation saved to {os.path.join(self.save_dir, save_name)}")
 
     def load_simulation(self, save_name: str) -> bool:
-        """Load a previously saved simulation state."""
-        save_path = os.path.join(self.save_dir, save_name)
-        
+        """Continue a saved world exactly where it was. If that fails, this world stays as it is."""
         try:
-            # Load world state
-            world_file = os.path.join(save_path, "world_state.json")
-            if os.path.exists(world_file):
-                self.world = WorldState.load_from_file(world_file)
-            
-            # Load agents
-            agents_file = os.path.join(save_path, "agents.json")
-            if os.path.exists(agents_file):
-                with open(agents_file, 'r') as f:
-                    agents_data = json.load(f)
-                
-                self.agents = []
-                for agent_data in agents_data:
-                    agent = BaseAgent(agent_data, self.world.current_day)
-                    self.agents.append(agent)
-            
-            # Load stats
-            stats_file = os.path.join(save_path, "simulation_stats.json")
-            if os.path.exists(stats_file):
-                with open(stats_file, 'r') as f:
-                    self.stats = json.load(f)
-            
-            print(f"📂 Simulation loaded from {save_path}")
-            return True
-            
-        except Exception as e:
-            print(f"❌ Failed to load simulation: {e}")
-            return False 
+            savegame.restore(self, savegame.read(self.save_dir, save_name))
+        except savegame.SaveError as e:
+            print(f"❌ {e}")
+            return False
+        print(f"📂 Simulation loaded from {os.path.join(self.save_dir, save_name)}")
+        return True

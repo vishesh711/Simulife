@@ -141,7 +141,7 @@ def test_extinct_world_reports_zero_and_cannot_continue(serve):
     client, runner = serve(api_server.create_engine)
     for agent in runner.engine.agents:
         agent.is_alive = False
-    runner.snapshot = api_server.build_snapshot(runner.engine)
+    runner.moment = api_server.capture_moment(runner.engine)
     state = client.get("/api/simulation").json()
     assert (state["population"], state["deaths"]) == (0, 5)
     assert client.get("/api/wellbeing").json()["averageHealth"] is None
@@ -163,3 +163,15 @@ def test_failed_start_is_an_error_not_sample_data(serve):
 def test_unknown_action_is_rejected(serve):
     client, _ = serve(api_server.create_engine)
     assert client.post("/api/control/explode").status_code == 404
+
+
+def test_a_discovery_is_shown_on_the_day_it_is_made(make_engine):
+    engine = make_engine()
+    while not engine.civilisation.known:
+        engine.run_day(verbose=False)
+    snapshot = api_server.build_snapshot(engine)
+    found = snapshot["simulation"]["civilisation"]["discoveries"][-1]
+    assert found["day"] == snapshot["day"]["day"] == snapshot["simulation"]["day"]
+    assert found["by"] in found["news"] and found["history"] and found["title"]
+    assert any(event["day"] == found["day"] and event["description"] == found["news"] for event in snapshot["events"])
+    assert all(event["day"] <= found["day"] for event in snapshot["events"])

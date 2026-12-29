@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Pause, Play, SkipForward, Undo2 } from 'lucide-react';
+import { BookOpen, Globe, Pause, Play, SkipForward, Undo2 } from 'lucide-react';
 import { toast } from './ui/sonner';
 import { Chronicle } from './Chronicle';
 import { PersonPanel } from './PersonPanel';
 import { WorldCanvas } from './WorldCanvas';
+import { Worlds } from './Worlds';
 import {
-  ApiError, ControlAction, useAgents, useDay, useEvents, useMilestones, useSimulationControl, useSimulationState,
+  ApiError, ControlAction, useAgents, useDay, useEvents, useSimulationControl, useSimulationState,
   useSimulationWebSocket,
 } from '@/services/api';
 import { LiveDay, liveHour } from '@/world/schedule';
@@ -42,12 +43,11 @@ const useTicks = () => {
 /** The living village, full screen, with a few quiet controls on top. */
 export const VillageView = () => {
   const [selected, setSelected] = useState<string | null>(null);
-  const [chronicleOpen, setChronicleOpen] = useState(false);
+  const [book, setBook] = useState<'chronicle' | 'worlds' | null>(null);
   const simulationQuery = useSimulationState();
   const agentsQuery = useAgents();
   const dayQuery = useDay();
   const eventsQuery = useEvents();
-  const milestonesQuery = useMilestones();
   const { mutate: control, isPending } = useSimulationControl();
   useSimulationWebSocket();
   useTicks();
@@ -58,9 +58,10 @@ export const VillageView = () => {
   const day = dayQuery.data;
 
   // Rebuilt only when people or their plans change, so polling does not disturb the scene.
+  const known = state?.civilisation.discoveries.map(({ id }) => id).join();
   const names = agents?.map((agent) => agent.name).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents) : null), [day, names]);
+  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents, new Set(known?.split(','))) : null), [day, names, known]);
   const hour = useCallback(
     () => (state && day ? liveHour(state, day.day, receivedAt) : 0),
     [state, day, receivedAt]
@@ -97,9 +98,10 @@ export const VillageView = () => {
   const doing = (name: string) => live.day.at(name, now)?.text ?? '';
   const select = (name: string | null) => {
     setSelected(name);
-    if (name) setChronicleOpen(false);
+    if (name) setBook(null);
   };
 
+  const found = live.state.civilisation.discoveries.find((discovery) => discovery.day === day!.day);
   const talks = live.day.talks
     .map((talk) => ({ talk, line: LiveDay.lineAt(talk, now) }))
     .filter(({ line }) => line >= 0);
@@ -117,11 +119,27 @@ export const VillageView = () => {
         <p>
           {live.state.season}, {live.state.weather}
         </p>
+        <p className="age">{live.state.civilisation.age}</p>
         {error && <p className="failure">Connection lost. Trying again…</p>}
-        {live.state.dialogue.problem && (
-          <p className="failure">{live.state.dialogue.problem} People use simple lines today.</p>
+        {live.state.saveProblem && <p className="failure">{live.state.saveProblem}</p>}
+        {live.state.dialogue.problem ? (
+          <p className="failure">
+            {live.state.dialogue.problem} People {live.state.dialogue.planProblem && 'follow habit and '}use simple lines today.
+          </p>
+        ) : (
+          live.state.dialogue.planProblem && (
+            <p className="failure">{live.state.dialogue.planProblem} People follow habit today.</p>
+          )
         )}
       </div>
+
+      {found && (
+        <section className="panel discovery" aria-label="Discovery">
+          <h2>{found.title}</h2>
+          <p>{found.news}.</p>
+          <p className="quiet">In our own history: {found.history}</p>
+        </section>
+      )}
 
       {heard && (
         <section className="panel talk" aria-label="Conversation" aria-live="off">
@@ -139,12 +157,20 @@ export const VillageView = () => {
         </section>
       )}
 
-      {chronicleOpen ? (
+      {book === 'worlds' ? (
+        <Worlds
+          state={live.state}
+          onClose={() => setBook(null)}
+          onOpened={() => {
+            setBook(null);
+            setSelected(null);
+          }}
+        />
+      ) : book === 'chronicle' ? (
         <Chronicle
           state={live.state}
           events={eventsQuery.data?.events ?? []}
-          milestones={milestonesQuery.data?.milestones ?? []}
-          onClose={() => setChronicleOpen(false)}
+          onClose={() => setBook(null)}
         />
       ) : person ? (
         <PersonPanel
@@ -167,7 +193,12 @@ export const VillageView = () => {
 
       <div className="controls">
         {extinct ? (
-          <p>Nobody is left. The village has gone quiet.</p>
+          <>
+            <p>Nobody is left. The village has gone quiet.</p>
+            <button className="solid-button" onClick={() => setBook('worlds')}>
+              Go to another world
+            </button>
+          </>
         ) : (
           <>
             {notBegun && !running && !isPending && <p>Press play to begin their first day.</p>}
@@ -196,8 +227,11 @@ export const VillageView = () => {
                   <Undo2 size={18} />
                 </button>
               )}
-              <button className="icon-button" aria-pressed={chronicleOpen} onClick={() => setChronicleOpen(!chronicleOpen)} aria-label="Chronicle" title="Chronicle">
+              <button className="icon-button" aria-pressed={book === 'chronicle'} onClick={() => setBook(book === 'chronicle' ? null : 'chronicle')} aria-label="Chronicle" title="Chronicle">
                 <BookOpen size={18} />
+              </button>
+              <button className="icon-button" aria-pressed={book === 'worlds'} onClick={() => setBook(book === 'worlds' ? null : 'worlds')} aria-label="Worlds: save, open or begin again" title="Save, open or begin a world">
+                <Globe size={18} />
               </button>
             </div>
           </>

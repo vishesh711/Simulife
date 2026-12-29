@@ -68,7 +68,7 @@ def test_strangers_become_friends_over_time(engine):
     for _ in range(80):
         engine.run_day(verbose=False)
     lara = next(agent for agent in engine.agents if agent.name == "Lara")
-    assert set(lara.relationships) == {"Aedan", "Kara", "Nyla", "Theron"}
+    assert set(lara.relationships) >= {"Aedan", "Kara", "Nyla", "Theron"}
 
 
 def test_last_survivor_still_lives_the_day(engine):

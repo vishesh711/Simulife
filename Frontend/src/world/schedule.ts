@@ -14,6 +14,8 @@ const NIGHTFALL = 22;
 const WAKING_SHARE = 0.94; // of the time a day takes to watch; the night passes quickly
 const METRES_PER_HOUR = 33; // an easy walk at the normal day length
 const ROAMING_STOP_HOURS = 1;
+const CRADLE_AGE = 2; // younger ones stay indoors
+const NEWCOMERS_ARRIVE = 15;
 const MORNING_BEFORE_THE_FIRST_DAY = 7;
 
 /** The hour of the day, from 6 at dawn to 30 at the next one. */
@@ -64,9 +66,9 @@ export class LiveDay {
   readonly talks: Talk[];
   private readonly tracks = new Map<string, Stretch[]>();
 
-  constructor(readonly day: Day, agents: Agent[]) {
+  constructor(readonly day: Day, agents: Agent[], private readonly knows: ReadonlySet<string> = new Set()) {
     this.talks = day.conversations.map((talk) => ({ ...talk, from: talk.start }));
-    agents.forEach((agent, index) => this.tracks.set(agent.name, this.plan(agent.name, index, agents.length)));
+    agents.forEach((agent, index) => this.tracks.set(agent.name, this.plan(agent, index, agents.length)));
   }
 
   at(name: string, hour: number): Moment | null {
@@ -101,7 +103,8 @@ export class LiveDay {
     return share < 0 || share >= 1 ? -1 : Math.floor(share * talk.lines.length);
   }
 
-  private plan(name: string, index: number, count: number): Stretch[] {
+  private plan({ name, age }: Agent, index: number, count: number): Stretch[] {
+    const activities = this.day.activities.filter((activity) => activity.agent === name);
     const track: Stretch[] = [];
     const firstDay = this.day.day <= 1;
     let here = firstDay ? gatheredSpot(index, count) : insideHut(index);
@@ -126,6 +129,21 @@ export class LiveDay {
       here = to;
     };
 
+    if (this.day.day > 0 && age < CRADLE_AGE) {
+      return [{ from: 0, to: Infinity, doing: 'sleep', text: `${name} is in the cradle`, tool: null, spot: insideHut(index), walked, talk: null }];
+    }
+    if (this.day.day > 0 && !activities.length) {
+      // Someone new, coming down from the mountains to join the others at the fire.
+      const trail = WORK_SPOTS.explore[0];
+      track.push({ from: 0, to: NEWCOMERS_ARRIVE, doing: 'sleep', text: `${name} is still far away`, tool: null, spot: trail, walked, talk: null });
+      [here, hour] = [trail, NEWCOMERS_ARRIVE];
+      const fire = this.talks.find((talk) => talk.location === 'campfire');
+      go(fireSeat(fire?.participants.length ?? 0), fire?.start ?? NIGHTFALL, `${name} arrives from the mountains`);
+      stay(fire?.end ?? hour, 'campfire', `${name} meets everyone at the fire`);
+      go(insideHut(index), NIGHTFALL + 1.8, `${name} gets a bed for the night`);
+      stay(Infinity, 'sleep', `${name} is asleep`);
+      return track;
+    }
     stay(hour, 'stand', '');
     track.unshift({
       from: 0, to: hour, doing: firstDay ? 'stand' : 'sleep', text: `${name} ${firstDay ? 'is awake' : 'is waking up'}`,
@@ -134,7 +152,7 @@ export class LiveDay {
     if (this.day.day === 0) return [{ ...track[0], to: Infinity }];
     if (!firstDay) go(doorOf(index), hour + 0.3, `${name} is waking up`);
 
-    for (const activity of this.day.activities.filter((candidate) => candidate.agent === name)) {
+    for (const activity of activities) {
       // Leave enough of the activity to be seen doing it, even after a long way.
       const latest = hour + (activity.end - hour) * 0.55;
       if (activity.conversation) {
@@ -152,7 +170,7 @@ export class LiveDay {
       }
       const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start);
       const position = sameWork.indexOf(activity);
-      const spots = WORK_SPOTS[activity.kind] ?? [restingSeat(index)];
+      const spots = (activity.kind === 'study' && !this.knows.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(index)];
       // Once every chair at the table is taken, people read in front of their home.
       const seat = activity.kind === 'study' && position >= spots.length ? restingSeat(index) : standApart(spots, position);
       go(seat, latest, `${name} is on the way`, activity.kind);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BENCH, FIELD, FIRE, FIRE_SEATS, heightAt, HUTS, riverX, SEAT_HEIGHT, SHORE, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
+import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, PEN, riverX, SEAT_HEIGHT, SHORE, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
 import { seededRandom } from './noise';
 import { NOISE_GLSL } from './terrain';
 
@@ -46,6 +46,15 @@ const clay = () =>
     pen.fill();
   });
 
+const hide = () =>
+  strokes(512, '#8d6f4e', 420, (pen, x, y) => {
+    pen.fillStyle = `hsla(${22 + random() * 14} ${20 + random() * 18}% ${22 + random() * 34}% / 0.22)`;
+    pen.beginPath();
+    pen.ellipse(x, y, 20 + random() * 50, 15 + random() * 45, random() * 3, 0, 7);
+    pen.fill();
+    if (random() < 0.25) line(pen, x, y, (random() - 0.5) * 20, 90 + random() * 90, 'hsl(24 30% 14% / 0.7)', 1.6);
+  });
+
 const standard = (map: THREE.Texture | null, color = '#ffffff', bump = 0) =>
   new THREE.MeshStandardMaterial({ map, color, roughness: 0.95, bumpMap: bump ? map : null, bumpScale: bump, envMapIntensity: 0.6 });
 
@@ -71,31 +80,77 @@ const boulder = (size: number, x: number, y: number, z: number) => {
   return geometry.rotateY(random() * 6).translate(x, y, z);
 };
 
-/** Homes, fire, well, workplaces and fences. */
+/** What the people know and have built, which decides what stands in the village. */
+export interface Progress {
+  knows: ReadonlySet<string>;
+  homes: number;
+}
+
+/** Tents and later homes, the fire, workplaces, field, pen and everything else people add. */
 export class Village extends THREE.Group {
+  /** Things that only stand there at certain times */
+  private readonly stages: { group: THREE.Group; shown: (progress: Progress) => boolean }[] = [];
+  private site: THREE.Object3D = this;
+  private readonly goats: THREE.Group[] = [];
   private readonly fire: Fire;
   private readonly windows = new THREE.MeshStandardMaterial({ color: '#2a1c10', emissive: '#ffa54a', emissiveIntensity: 0, roughness: 1 });
   private readonly thatch = standard(straw(), '#e6d6b4', 3);
   private readonly wood = standard(timber(), '#ffffff', 2);
   private readonly wall = standard(clay(), '#f3e7d2', 1.5);
   private readonly stone = standard(clay(), '#7f8288', 2);
+  private readonly hide = standard(hide(), '#ffffff', 1.5);
+  private readonly pot = standard(clay(), '#a87a5c', 1);
+  private readonly embers = new THREE.MeshStandardMaterial({ color: '#2a0d04', emissive: '#ff7a2a', emissiveIntensity: 0.5, roughness: 1 });
   private readonly dark = new THREE.MeshStandardMaterial({ color: '#120c07', roughness: 1 });
 
   constructor() {
     super();
     this.fire = new Fire();
     this.add(this.fire);
-    HUTS.forEach((hut) => this.buildHut(hut.x, hut.z, hut.heading, hut.radius));
+    this.hide.side = THREE.DoubleSide;
+    HUTS.forEach((hut, index) => {
+      this.stage(({ homes }) => homes > index, () => this.buildHut(hut.x, hut.z, hut.heading, hut.radius));
+      this.stage(({ homes }) => homes <= index, () => this.buildTent(hut.x, hut.z, hut.heading));
+    });
     this.buildFireplace();
-    this.buildWell();
-    this.buildWorkplaces();
-    this.buildFences();
-    this.buildJetty();
+    this.buildWoodpile();
     this.scatterRocks();
+    this.stage(({ knows }) => !knows.has('huts'), () => this.put([boulder(1, 0, 0, 0).scale(1.05, 0.85, 0.65).translate(BENCH.x, heightAt(BENCH.x, BENCH.z) + 0.28, BENCH.z)], this.stone));
+    this.stage(({ knows }) => knows.has('huts'), () => this.buildWorkbench());
+    this.stage(({ knows }) => !knows.has('weaving'), () => this.buildRack(this.hide));
+    this.stage(({ knows }) => knows.has('weaving'), () => this.buildRack(standard(straw(), '#cdbfa6', 1)));
+    this.stage(({ knows }) => knows.has('pottery'), () => this.buildKiln());
+    this.stage(({ knows }) => knows.has('copper'), () => this.buildFurnace());
+    this.stage(({ knows }) => knows.has('nets'), () => this.buildJetty());
+    this.stage(({ knows }) => knows.has('well'), () => this.buildWell());
+    this.stage(({ knows }) => knows.has('farming'), () => this.buildFences());
+    this.stage(({ knows }) => knows.has('herding'), () => this.buildPen());
+    this.stage(({ knows }) => knows.has('wheel'), () => this.buildCart());
+    this.stage(({ knows }) => knows.has('writing'), () => this.buildTable());
+    this.stage(({ knows }) => knows.has('laws'), () => this.buildLawStone());
+  }
+
+  show(progress: Progress) {
+    for (const { group, shown } of this.stages) group.visible = shown(progress);
+  }
+
+  private stage(shown: (progress: Progress) => boolean, build: () => void) {
+    const group = new THREE.Group();
+    this.add(group);
+    this.stages.push({ group, shown });
+    this.site = group;
+    build();
+    this.site = this;
   }
 
   update(time: number, darkness: number, wind: number) {
     this.fire.update(time, darkness, wind);
+    this.embers.emissiveIntensity = 0.35 + 1.2 * darkness + 0.2 * Math.sin(time * 5) * Math.sin(time * 2.3);
+    this.goats.forEach((goat, index) => {
+      // Heads go down to graze and up to look around.
+      const graze = Math.min(1, Math.max(0, 0.5 + 1.6 * Math.sin(time * 0.23 + index * 2.1)));
+      goat.children[1].rotation.x = 0.15 + 1.15 * graze + 0.05 * Math.sin(time * 6 + index) * graze;
+    });
     this.windows.emissiveIntensity = darkness * (1.5 + 0.2 * Math.sin(time * 7) * Math.sin(time * 3.1));
   }
 
@@ -105,7 +160,7 @@ export class Village extends THREE.Group {
     this.thatch.needsUpdate = true;
   }
 
-  private put(parts: THREE.BufferGeometry[], material: THREE.Material, parent: THREE.Object3D = this) {
+  private put(parts: THREE.BufferGeometry[], material: THREE.Material, parent: THREE.Object3D = this.site) {
     const mesh = new THREE.Mesh(mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))), material);
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
@@ -116,7 +171,7 @@ export class Village extends THREE.Group {
     const hut = new THREE.Group();
     hut.position.set(x, heightAt(x, z) - 0.1, z);
     hut.rotation.y = heading;
-    this.add(hut);
+    this.site.add(hut);
     const wallHeight = 2.15;
     const wall = new THREE.CylinderGeometry(radius * 0.97, radius, wallHeight, 40, 6, true);
     const walls = wall.attributes.position;
@@ -202,7 +257,7 @@ export class Village extends THREE.Group {
     const well = new THREE.Group();
     well.position.set(WELL.x, y, WELL.z);
     well.rotation.y = 0.7;
-    this.add(well);
+    this.site.add(well);
     const stones: THREE.BufferGeometry[] = [];
     for (let row = 0; row < 4; row++)
       for (let i = 0; i < 14; i++) {
@@ -219,7 +274,7 @@ export class Village extends THREE.Group {
     this.put([slope(1), slope(-1)], this.thatch, well);
   }
 
-  private buildWorkplaces() {
+  private buildWorkbench() {
     const bench = (x: number, z: number, y = heightAt(x, z)) => [
       box(1.9, 0.09, 0.75, x, y + 0.86, z),
       ...[[-0.8, -0.28], [0.8, -0.28], [-0.8, 0.28], [0.8, 0.28]].map(([dx, dz]) => box(0.1, 0.84, 0.1, x + dx, y + 0.42, z + dz)),
@@ -229,14 +284,18 @@ export class Village extends THREE.Group {
       ...bench(BENCH.x, BENCH.z), between(at(BENCH.x - 0.7, benchY, BENCH.z + 0.1), at(BENCH.x + 0.1, benchY, BENCH.z - 0.1), 0.03),
       box(0.35, 0.12, 0.2, BENCH.x + 0.5, benchY + 0.03, BENCH.z + 0.1, 0.5), box(0.7, 0.05, 0.12, BENCH.x + 0.2, benchY, BENCH.z - 0.2, 0.2),
     ], this.wood);
+  }
 
+  private buildTable() {
     const tableY = heightAt(TABLE.x, TABLE.z);
     this.put([
       box(1.5, 0.08, 0.8, TABLE.x, tableY + 0.74, TABLE.z), box(0.12, 0.72, 0.6, TABLE.x - 0.6, tableY + 0.36, TABLE.z), box(0.12, 0.72, 0.6, TABLE.x + 0.6, tableY + 0.36, TABLE.z),
       ...WORK_SPOTS.study.map((seat) => new THREE.CylinderGeometry(0.23, 0.26, SEAT_HEIGHT, 12).translate(seat.x, tableY + SEAT_HEIGHT / 2, seat.z)),
     ], this.wood);
-    this.put([-0.45, -0.1, 0.35].map((dx, i) => box(0.3, 0.012 + i * 0.012, 0.22, TABLE.x + dx, tableY + 0.79, TABLE.z + (i - 1) * 0.12, i)), standard(null, '#a8946a'));
+    this.put([-0.45, -0.1, 0.35].map((dx, i) => box(0.26, 0.04, 0.2, TABLE.x + dx, tableY + 0.8, TABLE.z + (i - 1) * 0.12, i)), standard(clay(), '#b08a63'));
+  }
 
+  private buildWoodpile() {
     const stumpY = heightAt(STUMP.x, STUMP.z);
     const wood: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.33, 0.4, 0.5, 14).translate(STUMP.x, stumpY + 0.22, STUMP.z)];
     const log = (x: number, y: number, z: number, length: number) => new THREE.CylinderGeometry(0.11, 0.12, length, 10).rotateX(Math.PI / 2).rotateY(0.5).translate(x, y, z);
@@ -247,6 +306,158 @@ export class Village extends THREE.Group {
       }
     wood.push(new THREE.CylinderGeometry(0.27, 0.32, 5.5, 12).rotateZ(Math.PI / 2).rotateY(1.2).translate(27.4, heightAt(27.4, -12.5) + 0.25, -12.5));
     this.put(wood, this.wood);
+  }
+
+  /** A cone of hides over long poles. */
+  private buildTent(x: number, z: number, heading: number) {
+    const tent = new THREE.Group();
+    tent.position.set(x, heightAt(x, z) - 0.05, z);
+    tent.rotation.y = heading;
+    this.site.add(tent);
+    const [radius, height, sides] = [2.15, 3.3, 11];
+    const cover = new THREE.CylinderGeometry(0.16, radius, height, sides * 4, 8, true);
+    const position = cover.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i) + height / 2;
+      const angle = Math.atan2(position.getX(i), position.getZ(i));
+      // Hides sag a little between the poles.
+      const sag = 1 - 0.07 * Math.abs(Math.sin((angle * sides) / 2)) * Math.sin((y / height) * Math.PI) - 0.02 * Math.sin(angle * 5 + y * 3);
+      position.setXYZ(i, position.getX(i) * sag, y, position.getZ(i) * sag);
+    }
+    cover.computeVertexNormals();
+    const uv = cover.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i));
+    this.put([cover], this.hide, tent);
+    this.put(
+      Array.from({ length: sides }, (_, i) => {
+        const angle = (i / sides) * Math.PI * 2;
+        const foot = at(Math.sin(angle) * radius * 0.99, 0, Math.cos(angle) * radius * 0.99);
+        return between(foot, at(-Math.sin(angle) * 0.34, height + 0.6 + 0.2 * Math.sin(i * 4), -Math.cos(angle) * 0.34), 0.045, 0.03);
+      }),
+      this.wood, tent
+    );
+    // The opening, with a flap folded to the side.
+    const lean = Math.atan2(radius - 0.16, height);
+    const door = new THREE.Shape([[-0.5, 0], [0.5, 0], [0.16, 1.65], [-0.16, 1.65]].map(([px, py]) => new THREE.Vector2(px, py)));
+    this.put([new THREE.ShapeGeometry(door).rotateX(-lean).translate(0, 0.02, radius + 0.03)], this.dark, tent);
+    const flap = new THREE.Shape([[0, 0], [0.62, 0.05], [0.4, 1.3], [0, 1.65]].map(([px, py]) => new THREE.Vector2(px, py)));
+    this.put([new THREE.ShapeGeometry(flap).rotateY(-0.5).rotateX(-lean).translate(0.42, 0.03, radius + 0.05)], this.hide, tent);
+    this.put(Array.from({ length: 15 }, (_, i) => boulder(0.13 + random() * 0.07, Math.sin(0.45 + i * 0.385) * (radius + 0.06), 0.08, Math.cos(0.45 + i * 0.385) * (radius + 0.06))), this.stone, tent);
+    for (const side of [0.75, -0.75]) {
+      const reach = radius + 0.75;
+      this.put([new THREE.CylinderGeometry(0.2, 0.22, 1, 12).rotateZ(Math.PI / 2).rotateY(side).translate(Math.sin(side) * reach, 0.24, Math.cos(side) * reach)], this.wood, tent);
+    }
+  }
+
+  /** A frame of branches with a hide stretched in it, or later a half-woven cloth. */
+  private buildRack(stretched: THREE.Material) {
+    const rack = new THREE.Group();
+    rack.position.set(HIDE_RACK.x, heightAt(HIDE_RACK.x, HIDE_RACK.z), HIDE_RACK.z);
+    rack.rotation.y = 2.4;
+    this.site.add(rack);
+    this.put([
+      between(at(-0.85, -0.1, 0), at(-0.8, 2, 0), 0.05), between(at(0.85, -0.1, 0), at(0.8, 2, 0), 0.05), between(at(-0.98, 1.85, 0), at(0.98, 1.85, 0), 0.04),
+      between(at(-0.95, 0.4, 0), at(0.95, 0.4, 0), 0.035), between(at(-0.82, 1.7, 0), at(-0.7, 0, -0.7), 0.035), between(at(0.82, 1.7, 0), at(0.7, 0, -0.7), 0.035),
+    ], this.wood, rack);
+    const outline = [[-0.6, 0.5], [-0.3, 0.6], [0.3, 0.55], [0.62, 0.48], [0.52, 1.1], [0.64, 1.72], [0.2, 1.62], [-0.25, 1.68], [-0.62, 1.74], [-0.5, 1.15]];
+    this.put([new THREE.ShapeGeometry(new THREE.Shape(outline.map(([px, py]) => new THREE.Vector2(px, py)))).translate(0, 0, 0.03)], stretched, rack);
+    stretched.side = THREE.DoubleSide;
+  }
+
+  private potAt(x: number, z: number, size: number) {
+    const profile = [[0, 0], [0.2, 0], [0.34, 0.2], [0.36, 0.4], [0.24, 0.62], [0.2, 0.7], [0.25, 0.76]].map(([r, y]) => new THREE.Vector2(r * size, y * size));
+    return new THREE.LatheGeometry(profile, 20).translate(x, heightAt(x, z), z);
+  }
+
+  private buildKiln() {
+    const ground = heightAt(KILN.x, KILN.z);
+    const dome = new THREE.SphereGeometry(0.95, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.15, 1).translate(KILN.x, ground, KILN.z);
+    this.put([dome, new THREE.CylinderGeometry(0.16, 0.22, 0.4, 12, 1, true).translate(KILN.x, ground + 1.2, KILN.z)], this.wall);
+    const angle = Math.atan2(-KILN.x, -KILN.z);
+    this.buildFireMouth(KILN.x + Math.sin(angle) * 0.86, ground + 0.28, KILN.z + Math.cos(angle) * 0.86, angle, 0.33);
+    this.pot.side = THREE.DoubleSide;
+    this.put([
+      this.potAt(KILN.x + 1.2, KILN.z + 0.9, 1), this.potAt(KILN.x + 1.6, KILN.z + 0.4, 0.7), this.potAt(KILN.x + 0.7, KILN.z + 1.35, 0.8),
+      this.potAt(-1.9, -4.1, 1), this.potAt(-2.5, -4.3, 0.75), this.potAt(4.6, 4.9, 0.9),
+    ], this.pot);
+  }
+
+  private buildFurnace() {
+    const ground = heightAt(FURNACE.x, FURNACE.z);
+    this.put([new THREE.CylinderGeometry(0.36, 0.7, 1.7, 20, 4).translate(FURNACE.x, ground + 0.85, FURNACE.z)], this.wall);
+    this.put(Array.from({ length: 12 }, (_, i) => boulder(0.2, FURNACE.x + Math.sin(i * 0.524) * 0.75, ground + 0.12, FURNACE.z + Math.cos(i * 0.524) * 0.75)), this.stone);
+    const angle = Math.atan2(-FURNACE.x, -FURNACE.z);
+    this.buildFireMouth(FURNACE.x + Math.sin(angle) * 0.6, ground + 0.38, FURNACE.z + Math.cos(angle) * 0.6, angle, 0.22);
+    this.put([new THREE.CylinderGeometry(0.27, 0.27, 0.03, 16).translate(FURNACE.x, ground + 1.7, FURNACE.z)], this.dark);
+  }
+
+  /** A sooty opening with embers glowing at the bottom. */
+  private buildFireMouth(x: number, y: number, z: number, angle: number, size: number) {
+    this.put([new THREE.SphereGeometry(size, 20, 12).scale(1, 1.05, 0.35).rotateY(angle).translate(x, y, z)], this.dark);
+    const coals = Array.from({ length: 9 }, (_, i) =>
+      boulder(size * (0.1 + 0.08 * random()), (i / 8 - 0.5) * size * 1.1, -size * (0.5 + 0.2 * random()), size * 0.34).rotateY(angle).translate(x, y, z)
+    );
+    this.put(coals, this.embers).castShadow = false;
+  }
+
+  private buildCart() {
+    const cart = new THREE.Group();
+    cart.position.set(CART.x, heightAt(CART.x, CART.z), CART.z);
+    cart.rotation.y = 0.75;
+    this.site.add(cart);
+    const parts: THREE.BufferGeometry[] = [between(at(-0.85, 0.5, 0), at(0.85, 0.5, 0), 0.06)];
+    for (const side of [-0.8, 0.8]) parts.push(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 28).rotateZ(Math.PI / 2).translate(side, 0.5, 0), box(0.14, 0.12, 0.8, side, 0.5, 0));
+    for (let i = 0; i < 6; i++) parts.push(box(0.2, 0.06, 1.8, -0.55 + i * 0.22, 0.64, 0));
+    for (const side of [-0.62, 0.62]) parts.push(box(0.06, 0.34, 1.8, side, 0.84, 0));
+    parts.push(box(1.2, 0.34, 0.06, 0, 0.84, -0.88), between(at(-0.4, 0.62, 0.8), at(-0.3, 0.12, 2.6), 0.045), between(at(0.4, 0.62, 0.8), at(0.3, 0.12, 2.6), 0.045));
+    this.put(parts, this.wood, cart);
+  }
+
+  private buildLawStone() {
+    const ground = heightAt(LAW_STONE.x, LAW_STONE.z);
+    const angle = Math.atan2(-LAW_STONE.x, -LAW_STONE.z);
+    const slab = new THREE.CylinderGeometry(0.42, 0.55, 2, 9, 5).scale(1, 1, 0.42);
+    this.put([slab.translate(0, 1, 0), new THREE.SphereGeometry(0.42, 12, 6, 0, 7, 0, Math.PI / 2).scale(1, 0.7, 0.42).translate(0, 1.99, 0)].map((part) => part.rotateY(angle).translate(LAW_STONE.x, ground, LAW_STONE.z)), this.stone);
+    const signs: THREE.BufferGeometry[] = [];
+    for (let row = 0; row < 9; row++)
+      for (let column = 0; column < 8; column++) {
+        if (random() < 0.15) continue;
+        signs.push(box(0.03 + random() * 0.03, 0.03 + random() * 0.05, 0.02, -0.28 + column * 0.08, 0.75 + row * 0.13, 0.215 - row * 0.004).rotateY(angle).translate(LAW_STONE.x, ground, LAW_STONE.z));
+      }
+    this.put(signs, this.dark);
+  }
+
+  private buildPen() {
+    this.fence(PEN.x, PEN.z, PEN.width, PEN.depth);
+    const coats = ['#8a6b4c', '#d9cfbd', '#4c3a2c', '#b08d64', '#e4ddcf'];
+    coats.forEach((coat, index) => {
+      const x = PEN.x - 3.4 + index * 1.7;
+      const z = PEN.z + Math.sin(index * 2.4) * 1.9;
+      const goat = buildGoat(standard(clay(), coat, 3), this.dark);
+      goat.position.set(x, heightAt(x, z), z);
+      goat.rotation.y = index * 2.3;
+      goat.scale.setScalar(index === 3 ? 0.62 : 0.95 + 0.05 * (index % 3));
+      this.goats.push(goat);
+      this.site.add(goat);
+    });
+  }
+
+  private fence(x: number, z: number, width: number, depth: number) {
+    const rails: THREE.BufferGeometry[] = [];
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([sx, sz]) => [x + (sx * width) / 2, z + (sz * depth) / 2]);
+    corners.slice(1).forEach(([x2, z2], side) => {
+      const [x1, z1] = corners[side];
+      const posts = Math.round(Math.hypot(x2 - x1, z2 - z1) / 1.6);
+      let previous: THREE.Vector3 | null = null;
+      for (let i = 0; i <= posts; i++) {
+        const [px, pz] = [x1 + ((x2 - x1) * i) / posts, z1 + ((z2 - z1) * i) / posts];
+        const foot = at(px, heightAt(px, pz) - 0.2, pz);
+        rails.push(between(foot, foot.clone().add(at(0, 1.35 + random() * 0.15, 0)), 0.055, 0.045));
+        if (previous) for (const h of [0.45, 0.8, 1.15]) rails.push(between(previous.clone().setY(previous.y + h), foot.clone().setY(foot.y + h + random() * 0.06), 0.035));
+        previous = foot;
+      }
+    });
+    this.put(rails, this.wood);
   }
 
   private buildFences() {
@@ -303,6 +514,42 @@ export class Village extends THREE.Group {
     this.put(rocks, this.stone);
   }
 }
+
+/** A small goat: the body first, then the neck and head, which turn to graze. */
+const buildGoat = (coat: THREE.Material, dark: THREE.Material) => {
+  const goat = new THREE.Group();
+  const ball = (r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number) =>
+    new THREE.SphereGeometry(r, 18, 12).scale(sx, sy, sz).translate(x, y, z);
+  const mesh = (parts: THREE.BufferGeometry[], material: THREE.Material) => {
+    const made = new THREE.Mesh(mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part))), material);
+    made.castShadow = made.receiveShadow = true;
+    return made;
+  };
+  const legs = [[-0.11, 0.27], [0.11, 0.27], [-0.11, -0.27], [0.11, -0.27]].flatMap(([x, z]) => [
+    between(at(x, 0.5, z), at(x, 0.26, z + (z < 0 ? -0.03 : 0.02)), 0.062, 0.036), between(at(x, 0.27, z + (z < 0 ? -0.03 : 0.02)), at(x, 0, z), 0.034, 0.028),
+  ]);
+  const body = mesh([
+    ball(0.2, 0.92, 1, 1.15, 0, 0.62, 0.2), ball(0.21, 1, 1, 1.5, 0, 0.6, -0.02), ball(0.19, 0.95, 1, 1.1, 0, 0.64, -0.24),
+    between(at(0, 0.74, -0.42), at(0, 0.84, -0.52), 0.045, 0.02), ...legs,
+  ], coat);
+  const neck = new THREE.Group();
+  neck.position.set(0, 0.68, 0.34);
+  neck.add(
+    mesh([
+      between(at(0, -0.06, -0.04), at(0, 0.3, 0.16), 0.12, 0.075), ball(0.095, 0.85, 1, 1.15, 0, 0.36, 0.2), between(at(0, 0.36, 0.22), at(0, 0.28, 0.42), 0.075, 0.045),
+      ball(0.05, 1, 0.9, 1, 0, 0.28, 0.42), between(at(0.07, 0.4, 0.17), at(0.2, 0.36, 0.14), 0.035, 0.012), between(at(-0.07, 0.4, 0.17), at(-0.2, 0.36, 0.14), 0.035, 0.012),
+      between(at(0, 0.23, 0.36), at(0, 0.12, 0.35), 0.025, 0.006),
+    ], coat),
+    mesh([
+      ...[-1, 1].flatMap((side) => [
+        between(at(side * 0.035, 0.44, 0.19), at(side * 0.06, 0.58, 0.1), 0.022, 0.016), between(at(side * 0.06, 0.58, 0.1), at(side * 0.09, 0.62, -0.03), 0.016, 0.005),
+        ball(0.014, 1, 1, 1, side * 0.07, 0.38, 0.27),
+      ]),
+    ], dark)
+  );
+  goat.add(body, neck);
+  return goat;
+};
 
 const SPARKS = 46;
 

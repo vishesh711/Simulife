@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Agent, SimulationState } from '@/services/api';
 import { heightAt } from './layout';
 import { Forest, Meadow, wind } from './nature';
-import { Villager, Wardrobe } from './people';
+import { outgrown, Villager, Wardrobe } from './people';
 import { LiveDay, Moment } from './schedule';
 import { seasonLook } from './season';
 import { Precipitation, Sky, weatherLook } from './sky';
@@ -49,6 +49,8 @@ export class World {
   private live: Live | null = null;
   private selected: string | null = null;
   private surroundings = '';
+  private progress = '';
+  private knows: ReadonlySet<string> = new Set();
   private reflectedHour = -1;
   private reflections: THREE.WebGLRenderTarget | null = null;
   private frameTime = 1 / 60;
@@ -119,13 +121,17 @@ export class World {
   /** Resolves once everyone has a body. */
   async show(live: Live) {
     this.live = live;
+    this.advance(live.state);
     for (const name of this.villagers.keys()) if (!live.agents.some((agent) => agent.name === name)) this.remove(name);
     await Promise.all(
       live.agents.map(async (agent) => {
-        if (this.villagers.has(agent.name)) return;
+        const current = this.villagers.get(agent.name);
+        if (current && !outgrown(current.agent, agent)) return;
         const model = await this.wardrobe.dress(agent);
-        if (this.villagers.has(agent.name)) return;
+        if (this.villagers.get(agent.name) !== current) return;
+        if (current) this.remove(agent.name);
         const villager = new Villager(agent, model);
+        villager.wear(this.knows.has('weaving'));
         this.villagers.set(agent.name, villager);
         this.scene.add(villager);
       })
@@ -176,7 +182,7 @@ export class World {
         continue;
       }
       const speaking = speakers.has(name) && (moment.doing === 'talk' || moment.doing === 'campfire');
-      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers));
+      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers), this.knows);
     }
 
     this.moveCamera(delta);
@@ -198,6 +204,19 @@ export class World {
     const others = moment.talk.participants.filter((other) => other !== name);
     const speaker = others.find((other) => speakers.has(other)) ?? (moment.doing === 'talk' ? others[0] : undefined);
     return (speaker && this.villagers.get(speaker)?.position) || null;
+  }
+
+  /** Shows what people have found out and built so far. */
+  private advance({ civilisation }: SimulationState) {
+    const { homes, discoveries } = civilisation;
+    const progress = `${homes} ${discoveries.map(({ id }) => id).join()}`;
+    if (progress === this.progress) return;
+    this.progress = progress;
+    this.knows = new Set(discoveries.map(({ id }) => id));
+    this.village.show({ knows: this.knows, homes });
+    this.terrain.setField(this.knows.has('farming'));
+    this.meadow.setField(this.knows.has('farming'));
+    this.villagers.forEach((villager) => villager.wear(this.knows.has('weaving')));
   }
 
   private dressForSeason({ season, weather }: SimulationState) {

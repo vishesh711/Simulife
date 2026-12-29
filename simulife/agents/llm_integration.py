@@ -110,6 +110,10 @@ class ModelError(Exception):
     """The language model could not be used. The message is fit to show to the user."""
 
 
+class UnusableAnswer(ModelError):
+    """The model did answer, but not in a way that can be used."""
+
+
 class OpenAIProvider(LLMProvider):
     """OpenAI, or any service that offers the same chat API at another base_url, such as a local Ollama."""
 
@@ -310,8 +314,8 @@ Keep changes realistic and gradual."""
             all_traits.extend(member.get('traits', []))
             all_goals.extend(member.get('goals', []))
         
-        common_traits = list(set(all_traits))
-        common_goals = list(set(all_goals))
+        common_traits = sorted(set(all_traits))
+        common_goals = sorted(set(all_goals))
         
         prompt = f"""A new group is forming led by {founder_context['name']}.
 

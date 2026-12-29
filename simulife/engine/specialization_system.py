@@ -256,7 +256,7 @@ class SpecializationSystem:
             "success": True,
             "title": title,
             "message": f"{agent.name} became a {title}!",
-            "responsibilities": list(specialization.responsibilities)
+            "responsibilities": sorted(specialization.responsibilities)
         })
         
         return result

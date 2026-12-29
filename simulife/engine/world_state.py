@@ -294,23 +294,3 @@ class WorldState:
             "customs": self.customs,
             "population_stats": self.population_stats
         }
-
-    def save_to_file(self, filepath: str) -> None:
-        """Save world state to JSON file."""
-        with open(filepath, 'w') as f:
-            json.dump(self.to_dict(), f, indent=2)
-
-    @classmethod
-    def load_from_file(cls, filepath: str) -> 'WorldState':
-        """Load world state from JSON file."""
-        with open(filepath, 'r') as f:
-            data = json.load(f)
-        
-        # Reconstruct events
-        world = cls(data)
-        world.events = []
-        for event_data in data.get("events", []):
-            event = WorldEvent(**event_data)
-            world.events.append(event)
-        
-        return world 

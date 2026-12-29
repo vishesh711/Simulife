@@ -41,6 +41,7 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) 
     </header>
 
     <p className="person-doing">{doing}</p>
+    {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
     <p className="quiet">{agent.traits.join(', ')}</p>
 

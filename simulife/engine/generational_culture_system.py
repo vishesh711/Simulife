@@ -768,7 +768,7 @@ class GenerationalCultureSystem:
         
         for element in list(self.cultural_elements.values()):
             # Check if element has enough active bearers
-            active_bearers = [name for name in element.knowledge_bearers 
+            active_bearers = [name for name in sorted(element.knowledge_bearers) 
                             if any(a.name == name and a.is_alive for a in agents)]
             
             # Update active bearers

@@ -45,6 +45,8 @@ class EnvironmentalSystem:
     """
     
     def __init__(self):
+        self.housing = 1.0  # how well homes stand up to the weather, below 1 for tents
+        self.warmth = 0.0  # from clothes
         self.current_conditions = []
         self.location_environments = self._initialize_locations()
         self.environmental_memory = {}  # Track past conditions
@@ -156,6 +158,13 @@ class EnvironmentalSystem:
         
         return impact
 
+    def _protection(self, agent: Any) -> float:
+        """How much of the weather a person's home, firewood and clothes keep out, from 0 to 0.72."""
+        belongings = getattr(agent, "personal_resources", {})
+        home = 0.45 * self.housing * belongings.get("shelter", 0.5)
+        fire = 0.25 * min(1.0, belongings.get("materials", 0.3) / 0.3)
+        return min(0.72, home + fire + self.warmth)
+
     def _calculate_weather_impact(self, weather: str, location_env: LocationEnvironment, 
                                 agent: Any) -> Dict[str, float]:
         """Calculate weather-specific impacts."""
@@ -175,15 +184,20 @@ class EnvironmentalSystem:
             "stormy": {"safety_modifier": -0.3, "energy_drain": 0.15, "action_restrictions": 0.4},
             "windy": {"action_restrictions": 0.1, "energy_drain": 0.05},
             "cloudy": {},
-            "hot": {"energy_drain": 0.1, "health_effect": -0.05},
-            "cold": {"energy_drain": 0.15, "health_effect": -0.1, "resource_access": -0.1},
-            "snowy": {"safety_modifier": -0.2, "energy_drain": 0.2, "action_restrictions": 0.3},
-            "icy": {"safety_modifier": -0.4, "action_restrictions": 0.5, "health_effect": -0.15}
+            "hot": {"energy_drain": 0.1, "health_effect": -0.06},
+            "cold": {"energy_drain": 0.15, "health_effect": -0.13, "resource_access": -0.1},
+            "snowy": {"safety_modifier": -0.2, "energy_drain": 0.2, "action_restrictions": 0.3,
+                      "health_effect": -0.13},
+            "icy": {"safety_modifier": -0.4, "action_restrictions": 0.5, "health_effect": -0.17}
         }
         
         base_effects = weather_effects.get(weather, {})
         for effect, value in base_effects.items():
             impact[effect] = value
+        
+        # A sound hut and a stack of firewood keep the weather out, and the weak stay indoors.
+        # So a bad winter wears people down to a level that fits their homes, not to death's door.
+        impact["health_effect"] *= (1.0 - self._protection(agent)) * agent.health
         
         # Modify based on location's weather resistance
         resistance = location_env.weather_resistance
@@ -335,11 +349,16 @@ class EnvironmentalSystem:
                 
             impact = self.assess_environmental_impact(agent, world_state)
             
+            # Keeping warm uses up firewood
+            belongings = getattr(agent, "personal_resources", {})
+            if world_state.season == "winter" and "materials" in belongings:
+                belongings["materials"] = max(0.0, belongings["materials"] - 0.1)
+            
             # Apply health effects
             if impact.get("health_effect", 0) != 0:
                 agent.health = max(0.1, min(1.0, agent.health + impact["health_effect"]))
                 
-                if impact["health_effect"] < -0.1:
+                if impact["health_effect"] < -0.03:
                     environmental_events.append({
                         "type": "health_impact",
                         "agent": agent.name,
