@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, OLD_TREE, PATHS, PEN, Point, riverX, SEAT_HEIGHT, SHORE, stoneOf, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
+import { AWNINGS, BENCH, CART, DYKE, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, OLD_TREE, PATHS, PEN, Point, riverX, ROOF, SEAT_HEIGHT, SHORE, stoneOf, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
 import { seededRandom } from './noise';
 import { moveTo, NOISE_GLSL } from './terrain';
 
@@ -98,6 +98,19 @@ export interface Progress {
   nightFires: boolean;
   /** Whether a fence of thorns runs around it */
   fence: boolean;
+  /** Whether a big roof stands beside the fire */
+  roof: boolean;
+  /** Whether they piled up a wall along the river */
+  dyke: boolean;
+}
+
+/** A home that burned down or was torn apart, at this hour of the day. */
+export interface Ruin {
+  home: number;
+  burnt: boolean;
+  /** How far it has been built up again */
+  built: number;
+  burning: boolean;
 }
 
 const MOST_STONES = 18;
@@ -115,10 +128,20 @@ export class Village extends THREE.Group {
   private readonly stages: { group: THREE.Group; shown: (progress: Progress) => boolean }[] = [];
   private site: THREE.Object3D = this;
   private abandoned = false;
+  private progress: Progress | null = null;
+  private readonly ruins: { group: THREE.Group; poles: THREE.Mesh[]; fallen: THREE.Mesh; cover: THREE.Mesh; ash: THREE.Mesh; fire: THREE.Group }[] = [];
+  private ruined = '';
+  private standing = new Map<number, Ruin>();
+  private readonly dyke = new THREE.Group();
+  /** Small fires under the roofs, for evenings on which it rains */
+  private readonly hearths: { group: THREE.Group; roof: boolean }[] = [];
   private readonly watchFlames = new THREE.Group();
   private readonly fire: Fire;
   private readonly windows = new THREE.MeshStandardMaterial({ color: '#2a1c10', emissive: '#ffa54a', emissiveIntensity: 0, roughness: 1 });
   private readonly thatch: THREE.MeshStandardMaterial;
+  /** What people sit on under a roof, and the hides over it */
+  private readonly reeds: THREE.MeshStandardMaterial;
+  private readonly awning = standard(hide(), '#ffffff', 1.5);
   private readonly wood = standard(timber(), '#ffffff', 2);
   private readonly wall: THREE.MeshStandardMaterial;
   private readonly stone = standard(clay(), '#7f8288', 2);
@@ -130,15 +153,20 @@ export class Village extends THREE.Group {
   constructor(private readonly place: number) {
     super();
     this.thatch = standard(straw(), REED[place], 3);
+    this.reeds = standard(straw(), '#cbb68c', 3);
+    this.awning.side = THREE.DoubleSide;
     this.wall = standard(clay(), CLAY[place], 1.5);
     moveTo(this, place);
     this.fire = new Fire();
     this.stage(({ abandoned }) => !abandoned, () => this.site.add(this.fire));
     this.hide.side = THREE.DoubleSide;
     HUTS.forEach((hut, index) => {
-      this.stage(({ homes }) => homes > index, () => this.buildHut(hut.x, hut.z, hut.heading, hut.radius));
-      this.stage(({ homes, abandoned }) => homes <= index && !abandoned, () => this.buildTent(hut.x, hut.z, hut.heading));
+      this.stage(({ homes }) => homes > index && !this.standing.has(index), () => this.buildHut(hut.x, hut.z, hut.heading, hut.radius));
+      this.stage(({ homes, abandoned }) => homes <= index && !abandoned && !this.standing.has(index), () => this.buildTent(hut.x, hut.z, hut.heading));
     });
+    this.stage(({ abandoned }) => !abandoned, () => AWNINGS.forEach(({ x, z, heading }) => this.buildAwning(x, z, heading)));
+    this.stage(({ roof }) => roof, () => this.buildRoof());
+    this.buildDyke();
     this.buildFireplace();
     this.buildWoodpile();
     this.scatterRocks();
@@ -162,8 +190,51 @@ export class Village extends THREE.Group {
   }
 
   show(progress: Progress) {
+    this.progress = progress;
     for (const { group, shown } of this.stages) group.visible = shown(progress);
     this.abandoned = progress.abandoned;
+  }
+
+  /** Shows which homes lie in ruins right now. */
+  setRuins(ruins: Ruin[]) {
+    const state = JSON.stringify(ruins);
+    if (state === this.ruined || !this.progress) return;
+    this.ruined = state;
+    this.standing = new Map(ruins.map((ruin) => [ruin.home, ruin]));
+    this.show(this.progress);
+    HUTS.forEach((_, home) => {
+      const ruin = this.standing.get(home);
+      if (!ruin && !this.ruins[home]) return;
+      const { group, poles, fallen, cover, ash, fire } = (this.ruins[home] ??= this.buildRuin(home));
+      group.visible = Boolean(ruin);
+      if (!ruin) return;
+      const { burnt, built, burning } = ruin;
+      const up = burning ? poles.length : Math.max(burnt ? 3 : 0, Math.round(poles.length * Math.min(1, built * 1.5)));
+      poles.forEach((pole, i) => {
+        pole.visible = i < up;
+        pole.material = burnt && (burning || i >= Math.round(poles.length * built * 1.5)) ? this.dark : this.wood;
+      });
+      fallen.visible = built < 0.5 && !burning;
+      fallen.material = burnt ? this.dark : this.wood;
+      cover.visible = built > 0.55 || (!burnt && built < 0.3);
+      cover.scale.set(1, built > 0.55 ? 1 : 0.13, 1);
+      ash.visible = burnt;
+      fire.visible = burning;
+    });
+  }
+
+  /** How high the wall along the river stands. Until it is finished, it grows out of the ground. */
+  setDyke(building: number) {
+    const much = this.progress?.dyke ? 1 : building;
+    this.dyke.visible = much > 0.05;
+    this.dyke.position.y = -0.6 * (1 - much);
+  }
+
+  /** Where the light of the evening comes from: the fire, or a hearth under a roof. */
+  hearthAt(under: 'fire' | 'awning' | 'roof', out: THREE.Vector3) {
+    const spot = under === 'fire' ? FIRE : under === 'roof' ? ROOF : AWNINGS[0];
+    out.set(spot.x, heightAt(spot.x, spot.z) + (under === 'fire' ? 1.1 : 0.7), this.position.z + this.scale.z * spot.z);
+    return out;
   }
 
   private stage(shown: (progress: Progress) => boolean, build: () => void) {
@@ -176,19 +247,25 @@ export class Village extends THREE.Group {
   }
 
   /** Returns how brightly the fire burns. */
-  update(time: number, darkness: number, wind: number) {
+  update(time: number, darkness: number, wind: number, rain: number, supper: 'fire' | 'awning' | 'roof') {
     if (this.abandoned) darkness = 0;
+    // Rain puts out what burns in the open.
+    this.fire.burn(1 - Math.min(1, 1.5 * rain));
+    for (const { group, roof } of this.hearths) group.visible = supper === (roof ? 'roof' : 'awning');
     const glow = this.fire.update(time, darkness, wind);
     this.embers.emissiveIntensity = 0.35 + 1.2 * darkness + 0.2 * Math.sin(time * 5) * Math.sin(time * 2.3);
-    this.watchFlames.visible = darkness > 0.25;
+    this.watchFlames.visible = darkness > 0.25 && rain < 0.3;
     this.windows.emissiveIntensity = darkness * (1.5 + 0.2 * Math.sin(time * 7) * Math.sin(time * 3.1));
-    return this.abandoned ? 0 : glow;
+    return this.abandoned ? 0 : supper === 'fire' ? glow * (1 - Math.min(1, 1.5 * rain)) : glow * 0.55;
   }
 
   setSnow(snow: number) {
     this.thatch.color.set(REED[this.place]).lerp(new THREE.Color('#aab2bf'), snow * 0.8);
     this.thatch.map = snow > 0.9 ? null : (this.thatch.bumpMap as THREE.Texture);
     this.thatch.needsUpdate = true;
+    this.awning.color.set('#ffffff').lerp(new THREE.Color('#aab2bf'), snow * 0.75);
+    this.awning.map = snow > 0.9 ? null : this.awning.bumpMap;
+    this.awning.needsUpdate = true;
   }
 
   private put(parts: THREE.BufferGeometry[], material: THREE.Material, parent: THREE.Object3D = this.site) {
@@ -268,6 +345,130 @@ export class Village extends THREE.Group {
       posts.push(box(0.56, 0.08, 0.12, Math.sin(angle) * (radius + 0.05), 1.64, Math.cos(angle) * (radius + 0.05), angle), box(0.56, 0.08, 0.14, Math.sin(angle) * (radius + 0.05), 1.16, Math.cos(angle) * (radius + 0.05), angle));
     }
     this.put(posts, this.wood, hut);
+  }
+
+  /** Hides stretched over poles, open to the fire. */
+  private buildAwning(x: number, z: number, heading: number) {
+    const awning = new THREE.Group();
+    awning.position.set(x, heightAt(x, z), z);
+    awning.rotation.y = heading;
+    this.site.add(awning);
+    const [wide, deep, front, back] = [1.95, 1.75, 2.25, 1.5];
+    const cover = new THREE.PlaneGeometry(2 * wide + 0.5, 2 * deep + 0.5, 14, 12).rotateX(-Math.PI / 2);
+    const position = cover.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+      const [px, pz] = [position.getX(i), position.getZ(i)];
+      const sag = 0.2 * (1 - (px / wide) ** 2) * (1 - (pz / deep) ** 2);
+      position.setY(i, front + ((back - front) * (deep - pz)) / (2 * deep) - Math.max(0, sag) + 0.03 * Math.sin(px * 5 + pz * 3));
+    }
+    cover.computeVertexNormals();
+    this.put([cover], this.awning, awning);
+    this.put([
+      ...[-wide, 0, wide].map((px) => between(at(px, -0.1, deep), at(px * 0.98, front + 0.12, deep - 0.04), 0.05, 0.04)),
+      ...[-wide, wide].map((px) => between(at(px, -0.1, -deep), at(px, back + 0.12, -deep), 0.045, 0.035)),
+      between(at(-wide - 0.2, front, deep), at(wide + 0.2, front, deep), 0.035), between(at(-wide - 0.2, back, -deep), at(wide + 0.2, back, -deep), 0.035),
+      ...[-wide, wide].map((px) => between(at(px, front - 0.1, deep), at(px * 1.35, 0, deep + 0.9), 0.012)),
+    ], this.wood, awning);
+    // Reeds to sit on.
+    this.put([new THREE.CylinderGeometry(1.75, 1.8, 0.05, 26).translate(0, 0.02, 0)], this.reeds, awning).castShadow = false;
+    this.addHearth(awning, false);
+  }
+
+  private addHearth(parent: THREE.Object3D, roof: boolean) {
+    const group = new THREE.Group();
+    group.add(...flames(this.fire.uniforms, roof ? 0.6 : 0.36));
+    this.put(Array.from({ length: 8 }, (_, i) => boulder(0.09, Math.sin(i * 0.785) * (roof ? 0.45 : 0.28), 0.05, Math.cos(i * 0.785) * (roof ? 0.45 : 0.28))), this.stone, group);
+    group.visible = false;
+    parent.add(group);
+    this.hearths.push({ group, roof });
+  }
+
+  /** Thatch on tall posts, with room for everybody. */
+  private buildRoof() {
+    const { x, z, width, depth } = ROOF;
+    const roof = new THREE.Group();
+    roof.position.set(x, heightAt(x, z) - 0.05, z);
+    this.site.add(roof);
+    const [eaves, ridge] = [2.15, 3.7];
+    const slope = Math.atan2(ridge - eaves, depth / 2);
+    const long = Math.hypot(ridge - eaves, depth / 2) + 0.55;
+    const layers: THREE.BufferGeometry[] = [];
+    for (const side of [1, -1]) {
+      for (let row = 0; row < 5; row++) {
+        const sheet = new THREE.BoxGeometry(width + 0.9, 0.12, long / 4 + 0.12, 24, 1, 1);
+        const position = sheet.attributes.position;
+        for (let i = 0; i < position.count; i++) if (position.getZ(i) * side > 0) position.setY(i, position.getY(i) - 0.05 - 0.06 * Math.abs(Math.sin(position.getX(i) * 9 + row * 2)));
+        const down = (row + 0.5) * (long / 5);
+        layers.push(sheet.rotateX(side * slope).translate(0, ridge - Math.sin(slope) * down + 0.1, side * Math.cos(slope) * down));
+      }
+    }
+    layers.push(new THREE.CylinderGeometry(0.2, 0.2, width + 0.9, 10).rotateZ(Math.PI / 2).translate(0, ridge + 0.12, 0));
+    this.put(layers, this.thatch, roof);
+    const posts: THREE.BufferGeometry[] = [between(at(-width / 2 - 0.3, ridge - 0.05, 0), at(width / 2 + 0.3, ridge - 0.05, 0), 0.08)];
+    for (const px of [-width / 2, 0, width / 2]) {
+      for (const pz of [-depth / 2, depth / 2]) {
+        posts.push(between(at(px, -0.2, pz), at(px, eaves + 0.05, pz), 0.1, 0.08), between(at(px, eaves, pz), at(px, ridge, 0), 0.055));
+      }
+      if (px) posts.push(between(at(px, -0.2, 0), at(px, ridge, 0), 0.11, 0.09));
+    }
+    for (const pz of [-depth / 2, depth / 2]) posts.push(between(at(-width / 2 - 0.3, eaves, pz), at(width / 2 + 0.3, eaves, pz), 0.07));
+    this.put(posts, this.wood, roof);
+    this.put([new THREE.BoxGeometry(width - 0.6, 0.05, depth - 0.5).translate(0, 0.04, 0)], this.reeds, roof).castShadow = false;
+    this.addHearth(roof, true);
+  }
+
+  /** Earth and stones between the village and the river. */
+  private buildDyke() {
+    const earth: THREE.BufferGeometry[] = [];
+    const stones: THREE.BufferGeometry[] = [];
+    this.add(this.dyke);
+    for (let z = DYKE.from; z <= DYKE.to; z += 0.8) {
+      const x = riverX(z) + DYKE.reach + 0.15 * Math.sin(z * 2.1);
+      const ground = heightAt(x, z);
+      earth.push(new THREE.SphereGeometry(1, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.85 + 0.12 * random(), 0.62 + 0.14 * random(), 0.95).translate(x, ground - 0.1, z));
+      for (let k = 0; k < 3; k++) stones.push(boulder(0.1 + random() * 0.14, x - 0.55 + random() * 0.9, ground + 0.16 + random() * 0.3, z + random() * 0.8));
+    }
+    this.put(earth, standard(clay(), '#7a6448', 3), this.dyke);
+    this.put(stones, this.stone, this.dyke);
+  }
+
+  /** What is left of a home, and the poles of the new one. */
+  private buildRuin(home: number) {
+    const { x, z, heading, radius } = HUTS[home];
+    const group = new THREE.Group();
+    group.position.set(x, heightAt(x, z) - 0.04, z);
+    group.rotation.y = heading;
+    this.add(group);
+    const reach = radius * 0.86;
+    const count = 11;
+    // Every other pole first, so that a few of them already look like a home.
+    const poles = Array.from({ length: count }, (_, i) => {
+      const angle = (((i * 4) % count) / count) * Math.PI * 2 + 0.28;
+      return this.put([between(at(Math.sin(angle) * reach, -0.1, Math.cos(angle) * reach), at(-Math.sin(angle) * 0.3, 3.5 + 0.2 * Math.sin(i * 4), -Math.cos(angle) * 0.3), 0.055, 0.035)], this.wood, group);
+    });
+    const fallen = this.put(
+      Array.from({ length: 9 }, (_, i) => {
+        const [turn, off] = [i * 2.1, random() * reach];
+        const from = at(Math.sin(i * 1.7) * off, 0.1 + 0.05 * (i % 3), Math.cos(i * 1.7) * off);
+        return between(from, from.clone().add(at(Math.sin(turn) * (1.2 + random()), 0.12 + 0.35 * random(), Math.cos(turn) * (1.2 + random()))), 0.06, 0.04);
+      }),
+      this.wood, group
+    );
+    const hides = new THREE.CylinderGeometry(0.2, reach + 0.1, 3.1, 44, 6, true, 0.5, Math.PI * 1.45).translate(0, 1.55, 0);
+    const position = hides.attributes.position;
+    for (let i = 0; i < position.count; i++) position.setX(i, position.getX(i) * (1 - 0.06 * Math.abs(Math.sin(Math.atan2(position.getX(i), position.getZ(i)) * 5.5))));
+    hides.computeVertexNormals();
+    const cover = this.put([hides], this.hide, group);
+    const ash = this.put([new THREE.CircleGeometry(reach + 0.5, 30).rotateX(-Math.PI / 2).translate(0, 0.07, 0), ...Array.from({ length: 24 }, () => boulder(0.07 + 0.1 * random(), (random() - 0.5) * 2 * reach, 0.08, (random() - 0.5) * 2 * reach))], standard(clay(), '#2b2724', 2), group);
+    const fire = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const tongue = new THREE.Group();
+      tongue.position.set(Math.sin(i * 1.05) * reach * 0.62, i % 2 ? 1.1 : 0.2, Math.cos(i * 1.05) * reach * 0.62);
+      tongue.add(...flames(this.fire.uniforms, 1.5 + 0.5 * (i % 3)));
+      fire.add(tongue);
+    }
+    group.add(fire);
+    return { group, poles, fallen, cover, ash, fire };
   }
 
   private buildFireplace() {
@@ -646,13 +847,15 @@ const flames = (uniforms: { uTime: THREE.IUniform; uDark: THREE.IUniform }, size
 /** Flames, smoke and the light they throw. */
 class Fire extends THREE.Group {
   readonly uniforms = { uTime: { value: 0 }, uWind: { value: 0 }, uDark: { value: 0 } };
+  private readonly blaze = new THREE.Group();
 
   constructor() {
     super();
     const ground = heightAt(FIRE.x, FIRE.z);
     this.position.set(FIRE.x, ground, FIRE.z);
 
-    this.add(...flames(this.uniforms, 1));
+    this.blaze.add(...flames(this.uniforms, 1));
+    this.add(this.blaze);
 
     // Smoke drifts from the fire and from the top of every hut.
     const seeds = new Float32Array(SPARKS * (HUTS.length + 1) * 4);
@@ -691,6 +894,12 @@ class Fire extends THREE.Group {
     );
     smoke.frustumCulled = false;
     this.add(smoke);
+  }
+
+  /** How strong the flames are, from 0 to 1 */
+  burn(much: number) {
+    this.blaze.visible = much > 0.05;
+    this.blaze.scale.setScalar(Math.max(0.05, 0.3 + 0.7 * much));
   }
 
   update(time: number, darkness: number, wind: number) {

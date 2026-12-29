@@ -143,6 +143,37 @@
   margin-top: 8px;
 }
 
+.coming {
+  font-style: italic;
+}
+
+.sending li button {
+  display: block;
+  width: 100%;
+  padding: 7px 0;
+  text-align: left;
+}
+.sending li button:hover:enabled strong,
+.sending li button:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sending li button:disabled {
+  opacity: 0.6;
+}
+.sending li span {
+  display: block;
+}
+.chronicle details {
+  margin-top: 10px;
+}
+.chronicle summary {
+  cursor: pointer;
+}
+.chronicle details .entries {
+  margin-top: 6px;
+}
+
 .people {
   position: absolute;
   top: 24px;

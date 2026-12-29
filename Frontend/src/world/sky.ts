@@ -11,18 +11,19 @@ const PALETTE = {
 };
 
 /** How much of the sky is covered, how hard the wind blows and what falls, for each weather the engine knows. */
-const WEATHER: Record<string, { clouds: number; wind: number; rain?: number; snow?: number }> = {
+const WEATHER: Record<string, { clouds: number; wind: number; rain?: number; snow?: number; fog?: number; heat?: number; chill?: number }> = {
   clear: { clouds: 0.25, wind: 0.5 },
   sunny: { clouds: 0.12, wind: 0.4 },
-  hot: { clouds: 0.1, wind: 0.25 },
-  cool: { clouds: 0.45, wind: 0.8 },
-  cold: { clouds: 0.45, wind: 0.8 },
+  hot: { clouds: 0.1, wind: 0.25, heat: 1 },
+  cool: { clouds: 0.45, wind: 0.8, chill: 0.15 },
+  cold: { clouds: 0.55, wind: 0.8, chill: 0.6 },
   windy: { clouds: 0.5, wind: 1.8 },
   cloudy: { clouds: 0.8, wind: 0.7 },
-  rainy: { clouds: 0.95, wind: 0.9, rain: 0.7 },
-  stormy: { clouds: 1, wind: 2.2, rain: 1 },
-  snowy: { clouds: 0.92, wind: 0.6, snow: 1 },
-  icy: { clouds: 0.6, wind: 0.6, snow: 0.15 },
+  rainy: { clouds: 0.95, wind: 0.9, rain: 0.7, chill: 0.3 },
+  foggy: { clouds: 0.75, wind: 0.2, fog: 1, chill: 0.2 },
+  stormy: { clouds: 1, wind: 2.2, rain: 1, chill: 0.4 },
+  snowy: { clouds: 0.92, wind: 0.6, snow: 1, chill: 0.8 },
+  icy: { clouds: 0.6, wind: 0.6, snow: 0.15, chill: 0.9 },
 };
 export const weatherLook = (weather: string) => WEATHER[weather] ?? WEATHER.clear;
 
@@ -45,6 +46,7 @@ export class Sky {
   private readonly ambient = new THREE.HemisphereLight('#ffffff', '#5b4f3d', 1);
   private readonly dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private clouds = 0.25;
+  private haze = 0;
   private flash = 0;
 
   constructor(scene: THREE.Scene) {
@@ -115,6 +117,7 @@ export class Sky {
     const ease = 1 - Math.exp(-delta * 0.8);
     this.clouds = lerp(this.clouds, look.clouds, ease);
     this.wind = lerp(this.wind, look.wind, ease);
+    this.haze = lerp(this.haze, look.fog ?? 0, ease * 0.6);
 
     const clock = hour % 24;
     const arc = ((clock - SUNRISE) / (SUNSET - SUNRISE)) * Math.PI;
@@ -133,6 +136,9 @@ export class Sky {
     const overcast = new THREE.Color('#8d979f').multiplyScalar(lerp(0.75, 0.045, night)).multiplyScalar(0.6 + 0.4 * day);
     mix('top', uniforms.uTop.value).lerp(overcast.clone().multiplyScalar(0.7), grey * 0.85);
     mix('horizon', this.horizon).lerp(overcast, grey * 0.85);
+    // In fog the sky looks the same as the land.
+    this.horizon.lerp(overcast.clone().multiplyScalar(1.15), 0.7 * this.haze);
+    (uniforms.uTop.value as THREE.Color).lerp(this.horizon, 0.9 * this.haze);
     mix('glow', uniforms.uGlow.value);
 
     // Lightning, only as often as real storms have it.
@@ -143,13 +149,13 @@ export class Sky {
     uniforms.uHorizon.value.copy(this.horizon);
     uniforms.uSun.value.copy(this.sunDirection);
     uniforms.uMoon.value.copy(moon);
-    uniforms.uClouds.value = this.clouds;
+    uniforms.uClouds.value = this.clouds * (1 - 0.7 * this.haze);
     uniforms.uNight.value = night * (1 - grey);
     uniforms.uTime.value = time;
 
     mix('light', this.sun.color);
     const daylight = smoothstep(-0.02, 0.3, elevation);
-    this.sun.intensity = night > 0.6 ? 1.3 * (1 - grey * 0.7) : 3.6 * daylight * (1 - grey * 0.78) + this.flash * 2;
+    this.sun.intensity = night > 0.6 ? 1.3 * (1 - grey * 0.7) : 3.6 * daylight * (1 - grey * 0.78) * (1 - 0.75 * this.haze) + this.flash * 2;
     const from = night > 0.6 ? moon : this.sunDirection;
     this.sun.target.position.copy(focus);
     this.sun.position.copy(focus).addScaledVector(from.clone().setY(Math.max(from.y, 0.12)).normalize(), 110);
@@ -159,7 +165,7 @@ export class Sky {
     this.ambient.intensity = lerp(2.9, 9, night) + this.flash * 3;
     this.reflection.copy(this.horizon).lerp(uniforms.uTop.value, 0.45);
     this.fog.color.copy(this.horizon);
-    this.fog.density = lerp(0.0013, 0.0042, smoothstep(0.6, 1, this.clouds)) + 0.001 * (1 - day) * (1 - night);
+    this.fog.density = lerp(0.0013, 0.0042, smoothstep(0.6, 1, this.clouds)) + 0.001 * (1 - day) * (1 - night) + 0.042 * this.haze;
     this.dome.position.copy(focus);
 
     sunlight.uSunDirection.value.copy(from);
@@ -182,13 +188,14 @@ export class Sky {
   }
 }
 
-const DROPS = 5000;
+const DROPS = 8000;
 const BOX = 26;
 
 /** Rain or snow in a box that follows the viewer. */
 export class Precipitation extends THREE.Group {
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly snow: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private falls = { rain: 0, snow: 0 };
 
   constructor() {
     super();
@@ -222,7 +229,7 @@ export class Precipitation extends THREE.Group {
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(points, 3));
     this.rain = new THREE.LineSegments(
       geometry(rainPoints).setAttribute('aEnd', new THREE.BufferAttribute(ends, 1)),
-      material(vertex(`p += uTime * vec3(uWind * 1.5, -13.0, 0.0); ${wrap} p += aEnd * vec3(-uWind * 0.04, 0.42, 0.0);`), 'gl_FragColor = vec4(uColor, 0.15);')
+      material(vertex(`p += uTime * vec3(uWind * 1.5, -13.0, 0.0); ${wrap} p += aEnd * vec3(-uWind * 0.04, 0.42, 0.0);`), 'gl_FragColor = vec4(uColor, 0.2);')
     );
     this.snow = new THREE.Points(
       geometry(snowPoints),
@@ -236,17 +243,22 @@ export class Precipitation extends THREE.Group {
     this.add(this.rain, this.snow);
   }
 
-  update(weather: string, wind: number, time: number, center: THREE.Vector3, light: THREE.Color) {
-    const { rain = 0, snow = 0 } = weatherLook(weather);
-    this.rain.visible = rain > 0;
-    this.snow.visible = snow > 0;
+  update(weather: string, wind: number, time: number, delta: number, center: THREE.Vector3, light: THREE.Color) {
+    const look = weatherLook(weather);
+    // The first drops come before the downpour.
+    const ease = 1 - Math.exp(-delta * 0.9);
+    this.falls.rain = lerp(this.falls.rain, look.rain ?? 0, ease);
+    this.falls.snow = lerp(this.falls.snow, look.snow ?? 0, ease);
+    const { rain, snow } = this.falls;
+    this.rain.visible = rain > 0.01;
+    this.snow.visible = snow > 0.01;
     this.rain.geometry.setDrawRange(0, Math.floor(DROPS * rain) * 2);
     this.snow.geometry.setDrawRange(0, Math.floor(DROPS * snow));
     for (const { material } of [this.rain, this.snow]) {
       material.uniforms.uTime.value = time;
       material.uniforms.uWind.value = wind;
       material.uniforms.uCenter.value.copy(center);
-      material.uniforms.uColor.value.copy(light).addScalar(snow ? 0.45 : 0.15);
+      material.uniforms.uColor.value.copy(light).addScalar(material === this.snow.material ? 0.45 : 0.15);
     }
   }
 }

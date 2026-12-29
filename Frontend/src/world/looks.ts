@@ -203,6 +203,8 @@ export interface Pictures {
 
 const linear = (color: THREE.Color, average: number[] | undefined) => (average ? color.setRGB(color.r / average[0], color.g / average[1], color.b / average[2]) : color);
 
+const GETS_WET = ['clothes', 'boots', 'leggings', 'mantle', 'shoes'];
+
 export interface Weather {
   woven: boolean;
   cold: number;
@@ -216,6 +218,7 @@ export class Appearance {
   private readonly skin: Record<string, THREE.IUniform> = {};
   private readonly own: { color: THREE.Color; pelt: THREE.Color; dye: THREE.Color };
   private look: Look;
+  private wet = 0;
 
   private constructor(readonly body: THREE.Object3D, agent: Agent, private readonly pick: () => number, private readonly founder: boolean, private readonly pictures: Pictures) {
     this.look = agent.look;
@@ -313,6 +316,8 @@ export class Appearance {
   wear(agent: Agent, { woven, cold }: Weather, wounds = agent.look.wounds, tended = true) {
     const { look } = agent;
     this.look = look;
+    const wet = this.wet;
+    this.soak(0);
     const seed = this.own.color.r;
     const some = (share: number, salt: number) => (seed * 97.3 * salt) % 1 < share;
     const grown = agent.age >= 13;
@@ -359,6 +364,28 @@ export class Appearance {
     this.skin.uFreckles.value = look.freckles;
     this.skin.uGrime.value = lerp(0.12, 0.42, (seed * 31.7) % 1);
     this.skin.uCold.value = cold > 0.5 ? 1 : 0.15;
+    for (const name of GETS_WET) {
+      const mesh = this.parts.get(name);
+      if (mesh) delete (mesh.material as THREE.Material).userData.dry;
+    }
+    this.soak(wet);
+  }
+
+  /** Wet clothes are darker and shine. */
+  soak(wet: number) {
+    if (wet === this.wet || (wet > 0 && Math.abs(wet - this.wet) < 0.03)) return;
+    this.wet = wet;
+    for (const name of GETS_WET) {
+      const material = this.parts.get(name)?.material as THREE.MeshStandardMaterial | undefined;
+      if (!material) continue;
+      const dry = (material.userData.dry ??= { color: material.color.clone(), roughness: material.roughness }) as { color: THREE.Color; roughness: number };
+      material.color.copy(dry.color).multiplyScalar(1 - 0.5 * wet);
+      material.roughness = lerp(dry.roughness, 0.38, wet);
+    }
+    for (const name of ['hair', 'hair1', 'hair2']) {
+      const material = this.parts.get(name)?.material as THREE.MeshStandardMaterial | undefined;
+      if (material) material.roughness = lerp(0.72, 0.32, wet);
+    }
   }
 
   /** Shows on the skin what the face does. */

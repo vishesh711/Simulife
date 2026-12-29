@@ -25,6 +25,8 @@ Decide as that person would, from their character, mood, aims, relationships and
 
 - Two people with different characters choose differently in the same situation. Some choices are selfish, stubborn or unwise.
 - People can feel hunger, cold and fear. When stores run low most of them do something about it, but not all of them.
+- They live outdoors and see the weather coming. In rain, storm, snow, frost, great heat or fog most people stay close to shelter or do work that suits the weather. Some go out all the same, because they are stubborn or because the others need it.
+- When there is TROUBLE in the village, it is on everybody's mind. Some act, some are afraid, some think of themselves first.
 - Nobody does the same thing day after day without a reason. A strange idea is worth following.
 - "morning" and "afternoon" are one word each from the list of work. The ill and the exhausted should rest.
 - "meet" is the name of a villager they look for at noon, or "anyone", or "nobody" if they want to be alone.
@@ -146,7 +148,7 @@ def describe_morning(
     recent = recent_events(world, 4, circumstances)
     stores = ", ".join(f"{amount_word(stock[name])} {title}" for name, title in STORES.items())
     parts = [
-        f"Morning of day {world.current_day}. It is {world.season}, the weather is {world.weather}.",
+        f"Morning of day {world.current_day}. It is {world.season}.",
         civilisation.describe(),
         f"The village has {stores}.",
         *describe_community(circumstances),

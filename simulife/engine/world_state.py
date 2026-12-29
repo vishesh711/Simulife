@@ -115,14 +115,14 @@ class WorldState:
     def _update_weather(self) -> None:
         """Update weather based on season and randomness."""
         weather_options = {
-            "spring": ["clear", "rainy", "cloudy", "windy"],
-            "summer": ["clear", "hot", "sunny", "stormy"],
-            "autumn": ["cloudy", "windy", "rainy", "cool"],
+            "spring": ["clear", "sunny", "rainy", "rainy", "cloudy", "windy", "foggy"],
+            "summer": ["clear", "hot", "sunny", "sunny", "stormy", "rainy"],
+            "autumn": ["clear", "cloudy", "windy", "rainy", "rainy", "foggy", "stormy"],
             "winter": ["cold", "snowy", "cloudy", "icy"]
         }
         
-        # 70% chance to keep current weather, 30% to change
-        if random.random() < 0.3:
+        # The weather stays for a while, but storms and fog are soon over
+        if random.random() < (0.7 if self.weather in ("stormy", "foggy") else 0.35):
             self.weather = random.choice(weather_options.get(self.season, ["clear"]))
 
     def _update_resources(self) -> None:
@@ -144,7 +144,6 @@ class WorldState:
     def _generate_random_event(self) -> None:
         """Generate a random world event."""
         event_types = [
-            "weather_change",
             "resource_discovery", 
             "natural_phenomenon",
             "mysterious_occurrence"
@@ -152,7 +151,6 @@ class WorldState:
         
         event_type = random.choice(event_types)
         event_descriptions = {
-            "weather_change": random.choice(["A storm tore through the valley at night", "Thick fog covered the valley all day", "The wind turned, and nobody could keep a fire burning outside"]),
             "resource_discovery": random.choice(["A tree full of wild honey stands near the river", "The river washed up good flint", "Fresh tracks of a great herd run past the village"]),
             "natural_phenomenon": random.choice(["Green lights danced in the sky all night", "A star fell from the sky", "The ground shook for a moment"]),
             "mysterious_occurrence": random.choice(["Something large walked around the village at night", "A raven followed people around all day", "Smoke rose far behind the mountains, where nobody lives"])

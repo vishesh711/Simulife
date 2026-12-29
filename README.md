@@ -22,6 +22,10 @@ It runs on your own computer and needs no API key. With one, an AI model decides
     <td><img src="docs/images/night-bear.jpg" alt="A woman holds a burning branch in front of a bear standing upright at night"><br><b>Danger at night.</b> A bear comes for the stores. Wounds take weeks to heal, and scars stay.</td>
   </tr>
   <tr>
+    <td><img src="docs/images/rain.jpg" alt="Villagers sit under a big thatched roof on a rainy evening"><br><b>Weather that matters.</b> When it rains they run for a dry place, work under cover and eat under the roof they built.</td>
+    <td><img src="docs/images/flood.jpg" alt="Five villagers kneel in the rain and build a wall of earth against the river"><br><b>Real trouble.</b> Floods, drought, fever, hunger, fire. They argue about what to do, fail, and learn. You can send it yourself.</td>
+  </tr>
+  <tr>
     <td><img src="docs/images/winter.jpg" alt="A village under deep snow"><br><b>Seasons that matter.</b> Winter means cold, hunger and footprints in the snow.</td>
     <td><img src="docs/images/two-villages.jpg" alt="A village with fields and a goat pen beside a river in the autumn rain"><br><b>Villages of their own.</b> People founded this one themselves. Up to three can stand along the river.</td>
   </tr>
@@ -62,6 +66,7 @@ Open <http://localhost:5173> and press **Play**.
 | Follow somebody | Click them, or their name on the right |
 | Go to another village | Click its name above the list of people |
 | Skip to the next day | Use the button next to **Play**. A day takes five minutes at 1× |
+| Send weather or trouble | Open the cloud with the lightning and choose. It comes tomorrow |
 | Read what has happened | Open the chronicle (the book) |
 | Save, go back or begin again | Open **Worlds** (the globe). The village also saves itself every day |
 

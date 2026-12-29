@@ -189,6 +189,19 @@ export class Body {
     this.drop += this.hip - Math.max(seat + 0.1, this.shin);
   }
 
+  /** On the ground with the knees drawn up; `spread` lets them fall apart. */
+  sitLow(spread: number) {
+    const { thigh, shin } = this.legs.L;
+    const lift = 0.78 - 0.35 * spread;
+    for (const side of SIDES) {
+      const out = side === 'L' ? 1 : -1;
+      this.turn('upperleg01' + side, -(Math.PI / 2 + lift), 0, out * (0.12 + 0.5 * spread));
+      this.turn('lowerleg01' + side, Math.PI / 2 + lift + 0.12);
+      this.turn('foot' + side, -0.1);
+    }
+    this.drop += this.hip - (this.foot + shin * Math.cos(0.12) - thigh * Math.sin(lift));
+  }
+
   /** On both knees; `back` 1 rests on the heels. */
   kneel(back: number) {
     const { thigh } = this.legs.L;
@@ -207,6 +220,11 @@ export class Body {
     this.root[0] += pitch;
     this.root[1] += roll;
     this.drop += this.rootRest - height;
+  }
+
+  /** The height at which `lay` leaves an upright body where it is */
+  get standing() {
+    return this.rootRest;
   }
 
   bob(amount: number, lean = 0) {
@@ -369,6 +387,15 @@ export interface Performance {
   tired: number;
   /** How far an encounter with an animal has come, from 0 to 1 */
   progress: number;
+  /** What the weather does to them right now: nothing for those under a roof */
+  rain: number;
+  wind: number;
+  heat: number;
+  /** Holds a hide over the head */
+  covered: boolean;
+  /** Shivers, being wet or cold, from 0 to 1 */
+  shivers: number;
+  ill: boolean;
 }
 
 type Act = (body: Body, time: number, now: Performance) => void;
@@ -382,7 +409,10 @@ export const perform = (body: Body, now: Performance) => {
   if (now.doing === 'walk') walk(body, time, now);
   else if (now.doing === 'run' || now.doing === 'back') (now.doing === 'run' ? run : backAway)(body, time, now);
   else (ACTIONS[now.doing] ?? stand)(body, time, now);
-  if (now.doing !== 'lie' && now.doing !== 'fallen') carryAge(body, now);
+  if (now.doing !== 'lie' && now.doing !== 'fallen') {
+    carryAge(body, now);
+    endure(body, time, now);
+  }
   body.turn('neck01', now.lookDown * 0.25, now.lookAside * 0.35);
   body.turn('head', now.lookDown * 0.35, now.lookAside * 0.4);
   gaze(body, time, now);
@@ -392,6 +422,74 @@ export const perform = (body: Body, now: Performance) => {
     body.armOnly('L', 0.35, 1.5, -0.08, -0.5);
     if (!now.carrying && !now.speaking && now.doing !== 'run') body.touch('R', 'lowerarm01L', -0.02, -0.14, 0.06, now.armHurts);
   }
+};
+
+const UPRIGHT = new Set(['walk', 'stand', 'talk', 'look', 'explore', 'guard', 'fish', 'forage', 'herbs', 'hunt']);
+
+/** What rain, wind, heat, cold and fever do to a body, whatever it is busy with. */
+const endure = (body: Body, time: number, now: Performance) => {
+  const { rain, wind, heat, covered, shivers, ill, seed, carrying, doing, speaking } = now;
+  const upright = UPRIGHT.has(doing);
+  if (rain > 0.1) {
+    // Head between the shoulders, eyes half shut.
+    const much = rain * (covered ? 0.45 : 1);
+    body.turn('spine02', 0.16 * much);
+    body.turn('head', 0.2 * much);
+    for (const side of SIDES) body.turn('clavicle' + side, 0, 0, (side === 'L' ? 1 : -1) * 0.2 * much);
+    body.show({ squint: 0.6 * much, press: 0.3 * much });
+    if (upright && covered) {
+      body.armOnly('L', 2.1, 1.5, 0.25);
+      body.touch('L', 'head', 0.13, 0.2, 0.09);
+      body.hand('L', 'grip');
+    } else if (upright && !carrying && doing !== 'talk') {
+      // Holds the clothes together at the neck.
+      body.armOnly('R', 0.7, 1.9, -0.05, -0.5);
+      body.touch('R', 'spine02', -0.02, 0.14, 0.16);
+      body.hand('R', 'fist');
+    }
+  }
+  if (wind > 1.4 && upright) {
+    const gust = (wind - 1.2) * (0.8 + 0.35 * Math.sin(time * 1.7) + 0.2 * Math.sin(time * 4.1));
+    body.turn('spine04', 0.2 * gust, 0, 0.06 * gust);
+    body.turn('neck01', -0.06 * gust);
+    if (!covered) {
+      body.armOnly('L', 1.4, 1.6, 0.2, -0.4);
+      body.touch('L', 'head', 0.05, 0.13, 0.19);
+      body.hand('L', 'open');
+    }
+    body.show({ squint: 0.7 });
+  }
+  if (heat > 0.1) {
+    body.turn('spine02', 0.09 * heat);
+    body.turn('head', 0.1 * heat);
+    if (!speaking) body.turn('jaw', 0.05 * heat);
+    body.show({ squint: 0.5 * heat });
+    const { pick, t } = spell(time, 5.5, seed + 11, 3);
+    if (pick === 0 && upright && !carrying) IDLE[6](body, held(t), time);
+  }
+  if (shivers > 0.15 && !speaking) {
+    const shake = shivers * (0.011 * Math.sin(time * 37) + 0.008 * Math.sin(time * 53)) * (0.5 + 0.5 * Math.sin(time * 0.9));
+    body.turn('spine02', shake);
+    body.turn('jaw', 0.02 + shake * 1.6);
+    for (const side of SIDES) body.turn('clavicle' + side, shake, 0, (side === 'L' ? 1 : -1) * 0.12 * shivers);
+  }
+  if (ill && !speaking) cough(body, time, now);
+};
+
+const cough = (body: Body, time: number, { seed, carrying }: Performance) => {
+  const { pick, t } = spell(time, 4.5, seed + 23, 3);
+  if (pick) return;
+  const up = held(t, 0.12);
+  const jerk = up * Math.max(0, Math.sin(t * 40)) ** 3;
+  body.turn('spine04', 0.1 * up + 0.12 * jerk);
+  body.turn('spine02', 0.12 * jerk);
+  body.turn('head', 0.14 * up + 0.12 * jerk);
+  if (!carrying) {
+    body.touch('R', 'head', -0.01, -0.03, 0.13, up);
+    body.hand('R', 'fist');
+  }
+  body.show({ squint: 0.8 * up, grimace: 0.4 * jerk });
+  body.turn('jaw', 0.1 * jerk);
 };
 
 const wander = (time: number, seed: number) => (noise(time, seed * 91.7) - 0.5) * 2;
@@ -456,6 +554,7 @@ const carryAge = (body: Body, { age }: Performance) => {
 
 const walk: Act = (body, time, { walked, carrying, age, limp, emotion, seed, tired, cold }) => {
   const old = smoothstep(52, 82, age);
+  const loaded = carrying === 'load';
   const heavy = /griev|sad|gloom|heartbrok|resign/.test(emotion) ? 1 : 0;
   const light = /joy|cheer|excit|proud/.test(emotion) ? 1 : 0;
   const length = 1.5 * (body.hip / 0.88) * (1 - 0.25 * old) * (1 - 0.35 * limp) * (0.95 + 0.1 * seed);
@@ -476,10 +575,24 @@ const walk: Act = (body, time, { walked, carrying, age, limp, emotion, seed, tir
   body.turn('spine02', 0, -twist * 1.9);
   body.turn('neck01', -0.03, twist * 0.7);
   body.turn('head', 0.015 * Math.sin(phase * 4 * Math.PI), 0, 0.015 * Math.sin(phase * 2 * Math.PI));
+  if (loaded) {
+    // Both arms around it, leaning back against the weight.
+    body.turn('spine04', -0.14);
+    embrace(body);
+  }
   const hop = limp * Math.max(0, Math.sin((phase + 0.42) * 2 * Math.PI));
   body.bob(-0.035 * hop, Math.sin(phase * 2 * Math.PI) * 0.022 + 0.1 * hop);
   if (limp > 0.2) body.show({ grimace: 0.5 * hop, frown: 0.4 });
   body.turn('head', 0, 0.16 * wander(time * 0.2, seed + 3));
+};
+
+/** Holds something big in front of the belly. */
+const embrace = (body: Body) => {
+  for (const side of SIDES) {
+    body.armOnly(side, 0.55, 1.25, 0.12, -0.35, 0, 0.6);
+    body.touch(side, 'spine04', side === 'L' ? 0.2 : -0.2, 0.02, 0.34);
+    body.hand(side, 'cup');
+  }
 };
 
 const run: Act = (body, _time, { walked, limp, carrying, age }) => {
@@ -661,6 +774,7 @@ const speak: Act = (body, time, { seed, doing, carrying, armHurts }) => {
   if (carrying || armHurts > 0.05) return;
   const { pick, t } = spell(time, 2.6 + seed, seed + 2, GESTURES.length);
   if (doing === 'campfire') body.free('upperarm01R', 'lowerarm01R');
+  if (doing === 'huddle' || doing === 'tell') for (const side of SIDES) body.arm(side, 0.7, 0.5, 0.05, -0.2);
   GESTURES[pick](body, held(t, 0.25), beat);
 };
 
@@ -931,6 +1045,204 @@ const ACTIONS: Record<string, Act> = {
     for (const side of SIDES) body.hand(side, 'spread');
     body.turn('jaw', 0.06 + 0.08 * Math.max(0, Math.sin(time * 5)));
     body.show({ frown: 0.8, grimace: 0.35 });
+  },
+  /** On the ground, arms around the knees, listening to the rain or to somebody. */
+  huddle: (body, time, now) => {
+    const open = now.seed > 0.55 ? 0.7 : 0;
+    body.sitLow(open);
+    body.turn('spine04', 0.34 - 0.08 * open, 0.05 * wander(time * 0.1, now.seed + 8));
+    body.turn('spine02', 0.22);
+    body.turn('neck01', -0.24);
+    body.turn('head', -0.06 + 0.07 * wander(time * 0.2, now.seed + 2), 0.35 * wander(time * 0.14, now.seed + 3));
+    if (now.speaking) return;
+    for (const side of SIDES) {
+      const out = side === 'L' ? 1 : -1;
+      body.arm(side, 1.05, 0.6, 0.02 + 0.2 * open, -0.35);
+      body.touch(side, open ? 'lowerleg01' + side : 'lowerleg01L', open ? 0 : -0.06 + 0.07 * out, open ? -0.02 : -0.12, open ? 0.07 : 0.13);
+      body.hand(side, open ? 'relaxed' : 'cup');
+    }
+  },
+  /** Works on something small in the lap. */
+  mend: (body, time, now) => {
+    body.sitLow(0.75);
+    body.turn('spine04', 0.3);
+    body.turn('spine02', 0.24);
+    body.turn('neck01', -0.05);
+    body.turn('head', 0.24, 0.08 * wander(time * 0.2, now.seed));
+    const pause = noise(time * 0.12, now.seed * 9) > 0.66;
+    const beat = pause ? 0 : windUp(cycle(time + now.seed, 1.1));
+    body.arm('R', 0.55 + 0.2 * beat, 1.15 + 0.35 * beat, 0.05, -0.3, 0.2);
+    body.arm('L', 0.6, 1.1, 0.02, -0.4);
+    body.hand('L', 'cup');
+    body.look(0, 0.25);
+    body.show({ press: 0.25, frown: 0.2 });
+  },
+  ponder: (body, time, now) => {
+    ACTIONS.huddle(body, time, now);
+    const { pick, t } = spell(time, 6, now.seed + 5, 2);
+    const up = pick ? held(t) : 0;
+    body.touch('R', 'head', -0.02, -0.03, 0.14, up);
+    body.show({ frown: 0.3 });
+  },
+  /** Tells a child something, with hands that show how it was. */
+  tell: (body, time, now) => {
+    body.sitLow(0.6);
+    body.turn('spine04', 0.24 + 0.06 * wander(time * 0.3, now.seed));
+    body.turn('spine02', 0.12);
+    body.turn('neck01', -0.1);
+    const { pick, t } = spell(time, 3.2, now.seed + 2, GESTURES.length);
+    if (!now.speaking) GESTURES[pick](body, held(t, 0.25), wander(time * 1.7, now.seed));
+    body.turn('jaw', 0.09 * Math.max(0, Math.sin(time * 11)) * noise(time * 1.2, now.seed));
+    body.show({ raise: 0.3, smile: 0.2 });
+  },
+  /** Small on the ground, hands over the ears. */
+  cower: (body, time) => {
+    const shake = 0.012 * Math.sin(time * 33);
+    body.sitLow(0);
+    body.turn('spine04', 0.5 + shake);
+    body.turn('spine02', 0.42);
+    body.turn('head', 0.3);
+    for (const [side, x] of [['L', 0.1], ['R', -0.1]] as const) {
+      body.arm(side, 1.6, 2, 0.35);
+      body.touch(side, 'head', x, 0.07, 0.02);
+      body.hand(side, 'cup');
+    }
+    body.show({ blink: 1, worry: 0.8, grimace: 0.5 });
+  },
+  /** Holds on to a pole or a rope that wants to fly away. */
+  brace: (body, time) => {
+    const gust = 0.5 + 0.35 * Math.sin(time * 1.7) + 0.15 * Math.sin(time * 4.7);
+    braced(body, time, 0.8 + 0.3 * gust);
+    body.lay(-0.16 * gust, body.standing);
+    for (const side of SIDES) {
+      body.arm(side, 1.25 + (side === 'L' ? 0.3 : 0), 0.35 - 0.2 * gust, -0.1);
+      body.hand(side, 'grip');
+    }
+    body.turn('spine02', 0.1, 0.1 * Math.sin(time * 1.1));
+    body.show({ grimace: 0.4 + 0.4 * gust, frown: 0.6, squint: 0.6 });
+  },
+  /** Digs into the ground with a stick or a blade. */
+  dig: (body, time) => swingTool(body, windUp(cycle(time, 1.7)), 1.15, 0.5, 0.62),
+  /** Packs earth and stones onto the wall. */
+  dam: (body, time) => {
+    const t = cycle(time, 2.2);
+    const press = held(clamp(t * 1.6), 0.3);
+    body.kneel(0.35);
+    body.turn('spine04', 0.5 + 0.14 * press);
+    body.turn('spine02', 0.28);
+    body.turn('neck01', -0.25);
+    for (const side of SIDES) {
+      const way = side === 'L' ? 1 : -1;
+      body.arm(side, 0.75 + 0.15 * press, 0.25 + 0.25 * (1 - press), 0.05 + 0.12 * Math.sin(time * 1.3 + way), -0.1, -0.7 * press);
+      body.hand(side, 'spread');
+    }
+    body.look(0, 0.25);
+    body.show({ press: 0.5 * press, frown: 0.4 });
+  },
+  /** Lifts or sets down something heavy. */
+  haul: (body, time) => {
+    const down = 0.5 + 0.5 * Math.sin(time * 1.6);
+    body.crouch(0.75 * down);
+    body.turn('spine04', 0.55 * down);
+    body.turn('spine02', 0.2 * down);
+    for (const side of SIDES) {
+      body.arm(side, 0.7, 0.9 - 0.5 * down, 0.1, -0.2);
+      body.hand(side, 'cup');
+    }
+    body.show({ press: 0.6, grimace: 0.2 });
+  },
+  /** Kneels and does small things with both hands: measures, stuffs, piles up. */
+  tend: (body, time, now) => {
+    body.kneel(0.7);
+    body.turn('spine04', 0.32 + 0.06 * Math.sin(time * 0.8));
+    body.turn('spine02', 0.2);
+    body.turn('head', 0.18);
+    for (const side of SIDES) {
+      const way = side === 'L' ? 0 : 1.6;
+      body.arm(side, 0.72 + 0.16 * Math.sin(time * 1.9 + way), 0.5 + 0.2 * Math.sin(time * 1.9 + way + 0.8), 0.06, -0.1, 0.2);
+      body.hand(side, Math.sin(time * 1.9 + way + now.seed) > 0 ? 'pinch' : 'open');
+    }
+    body.look(0, 0.25);
+  },
+  /** Stirs what boils over the fire. */
+  brew: (body, time, now) => {
+    seated(body, time, now);
+    body.turn('spine04', 0.2);
+    body.armOnly('R', 0.85 + 0.08 * Math.sin(time * 2.4), 0.45 + 0.08 * Math.cos(time * 2.4), 0.06 * Math.cos(time * 2.4), -0.1, 0.3);
+    body.hand('R', 'grip');
+    body.look(0, 0.25);
+  },
+  /** Asks the river or the sky for something, arms up, bowing deep. */
+  plead: (body, time, now) => {
+    const { t } = spell(time, 5 + now.seed, now.seed, 2);
+    const bow = held(clamp((t - 0.55) / 0.45), 0.35);
+    body.crouch(0.3 * bow);
+    body.turn('spine04', 0.8 * bow - 0.12 * (1 - bow));
+    body.turn('spine02', 0.3 * bow - 0.1 * (1 - bow));
+    body.turn('head', 0.2 * bow - 0.3 * (1 - bow));
+    const sway = 0.12 * Math.sin(time * 1.4);
+    for (const side of SIDES) {
+      body.arm(side, lerp(2.5 + sway, 1.2, bow), 0.35, 0.3 * (1 - bow), 0, -0.2, 1);
+      body.hand(side, 'open');
+    }
+    body.turn('jaw', 0.1 * Math.max(0, Math.sin(time * 5)) * (1 - bow));
+    body.show({ worry: 0.5, blink: bow > 0.5 ? 1 : 0 });
+  },
+  /** Throws water at the flames, one skin after the other. */
+  douse: (body, time) => {
+    const t = cycle(time, 1.8);
+    const back = smoothstep(0, 0.4, t) * (1 - smoothstep(0.42, 0.55, t));
+    const out = smoothstep(0.42, 0.55, t) * (1 - smoothstep(0.65, 1, t));
+    braced(body, time, 0.8);
+    body.turn('spine02', 0.15 * out, -0.5 * back + 0.35 * out);
+    for (const side of SIDES) body.arm(side, 0.35 + 1.25 * out - 0.25 * back, 0.7 - 0.4 * out, 0.05, side === 'R' ? 0.2 * back : -0.3 * back);
+    body.show({ grimace: 0.4, frown: 0.7, squint: 0.7, wide: 0.2 });
+  },
+  rebuild: (body, time, now) => (now.seed > 0.5 ? ACTIONS.build : ACTIONS.dig)(body, time, now),
+  /** Stands in the river and pours water over the neck. */
+  wade: (body, time, now) => {
+    stand(body, time, { ...now, carrying: 'nothing' });
+    const t = cycle(time + now.seed * 9, 5);
+    const scoop = held(clamp(t / 0.4), 0.35);
+    const pour = held(clamp((t - 0.4) / 0.45), 0.3);
+    body.crouch(0.5 * scoop);
+    body.turn('spine04', 0.7 * scoop + 0.2 * pour);
+    body.turn('head', 0.3 * pour);
+    for (const side of SIDES) {
+      body.arm(side, 0.7 * scoop + 1.7 * pour, 0.3 * scoop + 1.6 * pour, 0.1 * pour);
+      body.touch(side, 'head', side === 'L' ? 0.05 : -0.05, 0.1, -0.06, pour);
+      body.hand(side, 'cup');
+    }
+    body.show({ smile: 0.6 * pour, blink: pour > 0.4 ? 1 : 0 });
+  },
+  /** Jumps, as only children jump into puddles. */
+  hop: (body, time, now) => {
+    const t = cycle(time + now.seed, 0.85);
+    const air = t > 0.35 ? Math.sin(((t - 0.35) / 0.65) * Math.PI) : 0;
+    const crouch = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) : 0;
+    body.crouch(0.15 + 0.4 * crouch + 0.25 * air);
+    body.bob(0.24 * air);
+    body.turn('spine04', 0.15 * crouch);
+    for (const side of SIDES) {
+      body.arm(side, 0.2 + 0.5 * air, 0.6, 0.25 + 0.8 * air);
+      body.hand(side, 'spread');
+    }
+    body.turn('jaw', 0.12 * air);
+    body.show({ smile: 0.9, raise: 0.4 });
+  },
+  /** Hands around the mouth, so that the others hear it. */
+  call: (body, time, now) => {
+    stand(body, time, { ...now, carrying: 'nothing' });
+    const { t } = spell(time, 4, now.seed, 1);
+    const up = held(t, 0.15);
+    body.turn('spine02', -0.1 * up);
+    for (const side of SIDES) {
+      body.arm(side, 1.3 * up, 1.9 * up, 0.25 * up);
+      body.touch(side, 'head', side === 'L' ? 0.08 : -0.08, 0.0, 0.13, up);
+      body.hand(side, 'cup');
+    }
+    body.turn('jaw', 0.26 * up * (t > 0.2 && t < 0.75 ? 1 : 0));
+    body.turn('head', 0, 0.5 * Math.sin(Math.floor(time / 4) * 2.1));
   },
   /** Hugging a trunk, pulling up hand over hand. */
   climb: (body, time, now) => {

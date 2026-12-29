@@ -74,7 +74,7 @@ class ConflictSystem:
         chance *= 1 + 0.5 * sum(bool(QUARRELSOME & set(agent.traits)) for agent in (a, b))
         return chance * (3 if hungry else 1)
 
-    def _start(self, a: Any, b: Any, day: int, hungry: bool) -> Dict[str, Any]:
+    def _start(self, a: Any, b: Any, day: int, hungry: bool) -> Optional[Dict[str, Any]]:
         wants = [(agent.current_goal or "").lower() for agent in (a, b)]
         if hungry:
             reason = "who eats more than their share"
@@ -82,6 +82,12 @@ class ConflictSystem:
             reason = "who decides for everyone"
         else:
             reason = random.choice(REASONS)
+        return self.fall_out(a, b, reason, day)
+
+    def fall_out(self, a: Any, b: Any, reason: str, day: int) -> Optional[Dict[str, Any]]:
+        """Two people begin to quarrel, unless they already do."""
+        if pair(a.name, b.name) in self.active_conflicts:
+            return None
         self.active_conflicts[pair(a.name, b.name)] = Quarrel((a.name, b.name), reason, day)
         self.stats["started"] += 1
         for agent, other in ((a, b), (b, a)):

@@ -84,12 +84,19 @@ const toolFor = (work: string | null, knows: ReadonlySet<string>) => {
 };
 
 /** What each kind of work is done with, and in which hand it is held. */
+const bundle = () => {
+  const load = part(new THREE.SphereGeometry(0.24, 14, 10).scale(1.15, 0.85, 0.8).translate(0.19, -0.06, 0.16), hideCloth);
+  const rope = part(new THREE.TorusGeometry(0.215, 0.012, 6, 20).rotateY(Math.PI / 2).translate(0.19, -0.06, 0.16), wicker);
+  return [load, rope];
+};
+
 const TOOLS: Record<string, { hand: 'L' | 'R'; grip?: string; make: (blade: THREE.Material) => THREE.Object3D[] }> = {
   wood: { hand: 'R', grip: 'LR', make: (blade) => [handle(0.2, 0.55), part(new THREE.BoxGeometry(0.035, 0.2, 0.1).translate(0, -0.06, 0.52), blade)] },
   farm: { hand: 'R', grip: 'LR', make: (blade) => [handle(0.45, 0.75), part(new THREE.BoxGeometry(0.17, 0.2, 0.015).translate(0, -0.1, 0.74), blade)] },
   build: { hand: 'R', make: (blade) => [handle(0.06, 0.26, 0.014), part(new THREE.BoxGeometry(0.05, 0.13, 0.05).translate(0, 0, 0.25), blade)] },
   craft: { hand: 'R', make: (blade) => [handle(0.06, 0.24, 0.013), part(new THREE.BoxGeometry(0.045, 0.11, 0.045).translate(0, 0, 0.23), blade)] },
   skin: { hand: 'R', make: skin },
+  load: { hand: 'R', grip: '', make: bundle },
   water: { hand: 'R', make: jar },
   well: { hand: 'R', make: pail },
   forage: { hand: 'L', make: basket },
@@ -216,6 +223,36 @@ const bed = () => {
   return made;
 };
 
+/** A hide thrown over the head and shoulders against the rain. */
+const cape = () => {
+  const cover = new THREE.SphereGeometry(0.3, 22, 12, 0, Math.PI * 2, 0, 1.75);
+  const position = cover.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    const low = Math.max(0, 0.16 - y) / 0.22;
+    const fold = 1 + 0.07 * low * Math.sin(Math.atan2(x, z) * 9);
+    // Longer at the back, open at the face.
+    const front = Math.max(0, z / 0.3);
+    position.setXYZ(i, x * (0.62 + 0.36 * low) * fold, Math.max(y * 0.72, -0.25) - (z < 0 ? 0.62 * low * -z : 0) + 0.1 * low * front, z * (0.78 + 0.2 * low) * fold + (z > 0 ? 0.07 : 0));
+  }
+  cover.computeVertexNormals();
+  const worn = new THREE.Mesh(cover, capeHide);
+  worn.castShadow = true;
+  worn.position.set(0, 0.07, 0.0);
+  return worn;
+};
+const capeHide = new THREE.MeshStandardMaterial({ color: '#5d432c', roughness: 0.75, side: THREE.DoubleSide });
+
+/** What the sky does to people right now. */
+export interface Exposure {
+  rain: number;
+  wind: number;
+  heat: number;
+  /** How cold it is */
+  chill: number;
+  wet: number;
+}
+
 const WALKS = new Set(['walk', 'run', 'back']);
 
 /** One villager: a body that follows the schedule. */
@@ -229,6 +266,7 @@ export class Villager extends THREE.Group {
   private lookDown = 0;
   private settled = false;
   private mat: THREE.Group | null = null;
+  private cape: THREE.Mesh | null = null;
   private weather: Weather = { woven: false, cold: 0 };
   private wounds: Wound[] = [];
   private state = '';
@@ -265,7 +303,7 @@ export class Villager extends THREE.Group {
     this.appearance.wear(this.agent, this.weather, this.wounds, progress === undefined);
   }
 
-  update(moment: Moment, time: number, delta: number, speaking: boolean, attention: THREE.Vector3 | null, knows: ReadonlySet<string>, away: number) {
+  update(moment: Moment, time: number, delta: number, speaking: boolean, attention: THREE.Vector3 | null, knows: ReadonlySet<string>, away: number, sky: Exposure) {
     this.visible = moment.doing !== 'sleep';
     if (!this.visible) {
       this.settled = false;
@@ -294,6 +332,10 @@ export class Villager extends THREE.Group {
     const inHand = work === 'study' && WALKS.has(moment.doing) ? null : toolFor(work, knows);
     this.take(inHand, bladeOf(knows));
     this.lieDown(moment.doing === 'lie');
+    const inside = moment.cover === 'roof';
+    const covered = moment.cover === 'hide' && sky.rain > 0.1;
+    this.putOnCape(covered);
+    this.appearance.soak(sky.wet);
     // From afar, nobody sees whether a face moves.
     const { health, energy, emotion, age } = this.agent;
     const hurts = (on: typeof onArm) => Math.max(0, ...this.wounds.filter((wound) => !wound.healed && wound.depth > 1 && on(wound)).map(({ left }) => left));
@@ -301,11 +343,18 @@ export class Villager extends THREE.Group {
       doing: moment.doing, time, walked: moment.walked / this.size, seed: this.seed, speaking, lookAside: this.lookAside, lookDown: this.lookDown,
       seat: SEAT_HEIGHT / this.size, carrying: inHand, emotion, age, limp: Math.min(1, hurts(onLeg) * 1.2), armHurts: hurts(onArm) > 0.3 ? 1 : 0,
       cold: this.weather.cold, tired: Math.max(0, 1 - Math.min(health, energy + 25) / 60), progress: moment.progress ?? 0,
+      rain: inside ? 0 : sky.rain, wind: inside ? 0 : sky.wind, heat: inside || moment.doing === 'wade' ? 0 : sky.heat, covered,
+      shivers: moment.doing === 'campfire' ? 0 : Math.min(1, sky.chill * (0.35 + 0.8 * sky.wet) + (this.agent.illness ? 0.5 : 0)), ill: Boolean(this.agent.illness),
     });
     this.body.apply(jump ? 1 : 1 - Math.exp(-delta * (WALKS.has(moment.doing) ? 16 : 10)), inHand ? TOOLS[inHand].grip ?? TOOLS[inHand].hand : '', delta);
     if (away < 25) this.appearance.move(this.body.face);
     this.appearance.setDistance(away);
     this.settled = true;
+  }
+
+  private putOnCape(covered: boolean) {
+    if (covered && !this.cape) this.body.bones.head.add((this.cape = cape()));
+    if (this.cape) this.cape.visible = covered;
   }
 
   private lieDown(lies: boolean) {

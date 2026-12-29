@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { bareGround, FIELD, HALFWAY, heightAt, inField, local, riverX, SITES, siteAt, WATER_LEVEL } from './layout';
+import { bareGround, FIELD, HALFWAY, heightAt, inField, local, riverX, SITES, siteAt, WATER_LEVEL, waterLevel } from './layout';
 import type { SeasonLook } from './season';
 import { AGAINST_THE_SUN, sunlight } from './sunlight';
 
@@ -36,6 +36,8 @@ export class Terrain extends THREE.Group {
   private readonly near: THREE.Mesh;
   private readonly far: THREE.Mesh;
   private readonly settled = new Set<number>();
+  private wet = 0;
+  private snow = 0;
 
   constructor(textures: Textures) {
     super();
@@ -79,14 +81,20 @@ export class Terrain extends THREE.Group {
     this.ground.uField.value = ploughed ? 1 : 0;
   }
 
-  setSeason(look: SeasonLook, wet: number, icy: boolean) {
+  /** `river` is how far the water stands above or below its usual level. */
+  setSeason(look: SeasonLook, wet: number, icy: boolean, river: number) {
     this.ground.uGrassTint.value.copy(look.grass);
-    this.ground.uSnow.value = look.snow;
-    this.ground.uWet.value = wet;
+    this.wet = wet;
+    this.snow = look.snow;
+    this.river.flowAt(waterLevel(river));
     this.ground.uIce.value = icy ? 1 : 0;
   }
 
-  update(time: number, light: { reflection: THREE.Color; sun: THREE.DirectionalLight }, camera: THREE.Camera) {
+  update(time: number, delta: number, light: { reflection: THREE.Color; sun: THREE.DirectionalLight }, camera: THREE.Camera) {
+    const { uWet, uSnow } = this.ground;
+    // It gets wet faster than it dries.
+    uWet.value += (this.wet - uWet.value) * (1 - Math.exp(-delta * (this.wet > uWet.value ? 0.4 : 0.06)));
+    uSnow.value += (this.snow - uSnow.value) * (1 - Math.exp(-delta * 0.5));
     this.river.update(time, light.reflection, light.sun.color, camera, this.mirrors);
   }
 
@@ -232,7 +240,8 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
 
 const riverSurface = () => {
   const steps = 160;
-  const halfWidth = 9;
+  // Wide enough for a flood. As long as the water is low, the land hides the rest.
+  const halfWidth = 21;
   const positions: number[] = [];
   const indices: number[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -254,6 +263,7 @@ class River extends Reflector {
   private readonly places = Array.from({ length: 96 }, (_, i) => (i - 20) * 6).map((z) => new THREE.Sphere(new THREE.Vector3(riverX(z), WATER_LEVEL, z), 7));
   private frames = 0;
   private inView = true;
+  private level: number | null = null;
 
   constructor() {
     super(riverSurface(), { textureWidth: 768, textureHeight: 512, clipBias: 0.02, multisample: 0, shader: WATER });
@@ -269,8 +279,15 @@ class River extends Reflector {
     };
   }
 
+  /** The water rises and falls slowly, except when the picture begins. */
+  flowAt(level: number) {
+    if (this.level === null) this.position.y = level;
+    this.level = level;
+  }
+
   update(time: number, sky: THREE.Color, sunColor: THREE.Color, camera: THREE.Camera, mirrors: boolean) {
     camera.updateMatrixWorld();
+    this.position.y += ((this.level ?? WATER_LEVEL) - this.position.y) * 0.02;
     const seen = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const inView = mirrors && this.places.some((place) => seen.intersectsSphere(place) && place.center.distanceTo(camera.position) < 100);
     this.frames = inView && !this.inView ? 0 : this.frames + 1;

@@ -55,6 +55,7 @@ from .institutions import Institutions
 from .neighbours import Neighbours
 from .purposes import Purposes
 from .struggles import Struggles
+from .hardships import Hardships
 from .households import Households
 from .memorable_days import MemorableDays
 # Phase Detection System
@@ -74,6 +75,7 @@ NEWER_SYSTEMS = {
     "households": Households,
     "memorable_days": MemorableDays,
     "wild_animals": WildAnimals,
+    "hardships": Hardships,
     "appearances": Appearances,
 }
 
@@ -148,8 +150,9 @@ class SimulationEngine:
         self.households = Households()
         self.memorable_days = MemorableDays()
         self.wild_animals = WildAnimals()
+        self.hardships = Hardships()
         self.appearances = Appearances()
-        self.daily_life.wild = self.wild_animals
+        self.daily_life.wild, self.daily_life.hardships = self.wild_animals, self.hardships
         
         # Initialize Phase Detection System
         self.phases = Phases()
@@ -260,6 +263,14 @@ class SimulationEngine:
             agent, {"cause": DeathCause.ACCIDENT.value, "circumstances": f"died of the wounds from {by}"}, self.world.current_day
         )
         self._mourn({"agent": name, "age": agent.age, "of": f"of the wounds from {by}"})
+
+    def _lose_to_illness(self, name: str) -> None:
+        """Somebody did not live through the night with a fever."""
+        agent = self._living()[name]
+        self.mortality_system._process_death(
+            agent, {"cause": DeathCause.DISEASE.value, "circumstances": "died of the fever"}, self.world.current_day
+        )
+        self._mourn({"agent": name, "age": agent.age, "of": "of the fever"})
 
     def _mourn(self, death: Dict[str, Any]) -> None:
         """The village hears of a death, and those who were close grieve."""
@@ -382,7 +393,9 @@ class SimulationEngine:
                     agent.memory.today = self.world.current_day
                 for name in self.wild_animals.dawn(self):
                     self._lose_to_wounds(name)
-                self.daily_life.wild = self.wild_animals
+                for name in self.hardships.dawn(self):
+                    self._lose_to_illness(name)
+                self.daily_life.wild, self.daily_life.hardships = self.wild_animals, self.hardships
                 self.daily_life.all_circumstances = community.morning(self)
                 interactions = self.daily_life.live_day(self.world, self.agents)
                 for discovery in self.daily_life.discoveries:
@@ -842,8 +855,7 @@ class SimulationEngine:
                         emotion_map = {
                             "resource_discovery": "excited",
                             "natural_phenomenon": "curious",
-                            "mysterious_occurrence": "intrigued",
-                            "weather_change": "neutral"
+                            "mysterious_occurrence": "intrigued"
                         }
                         
                         emotion = emotion_map.get(event.event_type, "neutral")
@@ -1167,7 +1179,7 @@ class SimulationEngine:
         if "settlements" not in state:
             self.settlements = Settlements(self.civilisation)
         self.daily_life.settlements, self.daily_life.neighbours = self.settlements, self.neighbours
-        self.daily_life.wild = self.wild_animals
+        self.daily_life.wild, self.daily_life.hardships = self.wild_animals, self.hardships
 
     def save_simulation(self, save_name: str) -> None:
         """Save the complete world: every person, memory and system."""
