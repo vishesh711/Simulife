@@ -10,6 +10,8 @@ from dataclasses import dataclass, asdict
 from enum import Enum
 from collections import defaultdict
 
+from ..agents.lifespan import DAYS_PER_YEAR
+
 
 class RelationshipStatus(str, Enum):
     """Stages of romantic relationships."""
@@ -166,8 +168,8 @@ class LoveRomanceSystem:
         self.marriage_readiness_age = 18          # Minimum age for marriage
         self.relationship_decay_rate = 0.05       # How fast relationships can deteriorate
         self.courtship_patience = 12              # Attempts before giving up on someone
-        self.days_until_engagement = 90           # Days a couple is together before engagement
-        self.mourning_days = 360                  # Days before the widowed look at anyone else
+        self.days_until_engagement = DAYS_PER_YEAR  # Days a couple is together before engagement
+        self.mourning_days = 2 * DAYS_PER_YEAR     # Days before the widowed look at anyone else
         self.widowed_since: Dict[str, int] = {}
         
         # Initialize cultural defaults
@@ -344,6 +346,13 @@ class LoveRomanceSystem:
         
         return events
     
+    def alone(self, people: List[Any], current_day: int) -> List[Tuple[int, List[str]]]:
+        """The age of everyone who is still young and finds nobody to love here, and whom they fall in love with."""
+        free = [agent for agent in people if self._is_free(agent, current_day)]
+        return [(agent.age, self._drawn_to(agent)) for agent in free if agent.age <= 40 and not any(
+            other is not agent and other.gender in self._drawn_to(agent) and agent.gender in self._drawn_to(other)
+            and self._age_compatible(agent, other) and not self._are_closely_related(agent, other) for other in free)]
+
     def _find_potential_romantic_partners(self, agent: Any, all_agents: List[Any]) -> List[Tuple[Any, float]]:
         """Find agents that could be romantic partners."""
         potential_partners = []
@@ -669,6 +678,11 @@ class LoveRomanceSystem:
                 return True
             if agent1.name in agent2.family.get('children', []):
                 return True
+
+            # A brother or sister of the mother or father
+            for one, other in ((agent1, agent2), (agent2, agent1)):
+                if set(one.family.get('parents', [])) & set(other.family.get('siblings', [])):
+                    return True
         
         return False
     

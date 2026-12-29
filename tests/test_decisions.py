@@ -118,7 +118,8 @@ def test_a_foolish_model_cannot_starve_the_village(engine, folly):
     for _ in range(100):
         live(engine, decisions=same_for_all(engine, morning=folly, afternoon=folly))
         been_ill |= set(engine.hardships.ills)
-        # Anyone can die of an accident or fall ill, but hunger would make people weak for days before
+        been_ill |= {agent.name for agent in engine.agents if engine.wild_animals.wounds_of(agent.name)}
+        # Anyone can die of an accident, fall ill or be hurt by an animal, but hunger would make people weak for days before
         assert min(agent.health for agent in engine.agents if agent.name not in been_ill) > 0.5
         assert min(agent.personal_resources["food"] for agent in engine.agents if agent.is_alive) > 0.1
 

@@ -44,6 +44,8 @@ const DEPTHS = ['', 'light', 'deep', 'terrible'];
 const howItHeals = ({ tended_by, inflamed, left }: Wound) =>
   [tended_by ? `${tended_by} looks after it.` : 'Nobody looks after it.', inflamed ? 'It is inflamed.' : left < 0.35 && 'It has almost healed.'].filter(Boolean).join(' ');
 
+const both = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]);
+
 interface Props {
   agent: Agent;
   doing: string;
@@ -89,6 +91,12 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
     )}
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
+    {agent.parents.length > 0 && <p>Child of {both(agent.parents)}.</p>}
+    {agent.children.length > 0 && (
+      <p>
+        {agent.children.length === 1 ? 'Has a child' : `Has ${agent.children.length} children`}: {both(agent.children)}.
+      </p>
+    )}
     {agent.childWish && (
       <p>
         {agent.name} {agent.childWish}.

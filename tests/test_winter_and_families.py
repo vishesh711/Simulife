@@ -5,6 +5,7 @@ import random
 import pytest
 
 from simulife.agents.base_agent import BaseAgent
+from simulife.agents.lifespan import DAYS_PER_YEAR, NINE_MONTHS
 from simulife.engine import newcomers
 from simulife.engine.conflict_system import Quarrel
 from simulife.engine.love_romance_system import RelationshipStatus
@@ -84,14 +85,14 @@ def test_married_couples_have_children_who_are_ready_for_their_first_day(engine)
         engine._process_reproduction_attempts()
     assert set(engine.family_manager.get_all_pregnancies()) == {"Kara"}
 
-    engine.world.current_day += 270
+    engine.world.current_day += NINE_MONTHS
     (birth,) = engine._process_births()[:1]
     child = person(engine, birth["child_name"])
     assert child.personal_resources["food"] > 0
     assert child.name in kara.family["children"]
     assert "was born to" in engine.world.events[-1].description
-    assert not engine.family_manager.can_reproduce(kara, theron, engine.world.current_day + 30)[0]
-    assert engine.family_manager.can_reproduce(kara, theron, engine.world.current_day + 400)[0]
+    assert not engine.family_manager.can_reproduce(kara, theron, engine.world.current_day + DAYS_PER_YEAR)[0]
+    assert engine.family_manager.can_reproduce(kara, theron, engine.world.current_day + 3 * DAYS_PER_YEAR)[0]
 
 
 def test_friends_do_not_have_children(engine):
@@ -112,8 +113,8 @@ def test_the_widowed_mourn_before_they_love_again(engine):
     romance.process_daily_romantic_development(engine.agents, 10)
     assert kara.romantic_partner is None
     assert kara.relationship_status == RelationshipStatus.WIDOWED
-    assert not romance._is_free(kara, 100)
-    assert romance._is_free(kara, 400)
+    assert not romance._is_free(kara, 10 + DAYS_PER_YEAR)
+    assert romance._is_free(kara, 10 + 2 * DAYS_PER_YEAR)
 
 
 def test_nobody_marries_in_the_middle_of_a_quarrel(engine):
@@ -132,6 +133,7 @@ def test_nobody_marries_in_the_middle_of_a_quarrel(engine):
 
 def test_newcomers_settle_while_the_village_is_small(engine, monkeypatch):
     monkeypatch.setattr(newcomers, "DAYS_BETWEEN", {"small": 1, "growing": 1})
+    monkeypatch.setattr(engine.love_romance_system, "alone", lambda *_: [])
     engine.world.season = "winter"
     assert engine._welcome_newcomers() == []
 

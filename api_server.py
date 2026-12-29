@@ -404,6 +404,7 @@ def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
 def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
     purpose = engine.purposes.found.get(agent.name)
     plan = engine.daily_life.plans.get(agent.name)
+    here = {other.name for other in engine.agents}  # everyone who ever lived in the valley
     return {
         "id": agent.id,
         "name": agent.name,
@@ -444,6 +445,8 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "personality": {name: round(score * 100) for name, score in agent.personality_scores.items()},
         "relationships": {name: relationship_word(value) for name, value in agent.relationships.items()},
         "partner": agent.romantic_partner,
+        "parents": [name for name in agent.family.get("parents", []) if name in here],
+        "children": [name for name in agent.family.get("children", []) if name in here],
         "skills": {name: round(level * 100) for name, level in agent.skills.items() if isinstance(level, (int, float))},
         "lifePurpose": (
             {"text": engine.purposes.text(agent.name), "since": shown_day(purpose.since), "because": purpose.because}

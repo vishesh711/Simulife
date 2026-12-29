@@ -6,6 +6,8 @@ Enables agents to form families, reproduce, and create multi-generational societ
 import random
 from typing import Dict, List, Any, Optional, Tuple
 
+from .lifespan import CHILDREN_UNTIL, DAYS_PER_YEAR, NINE_MONTHS, names_for
+
 
 def born_with(agent: Any) -> List[str]:
     """Children inherit what someone was born with, not what life made of them."""
@@ -224,7 +226,7 @@ class FamilyManager:
         if self.pregnancy_manager.is_pregnant(female_agent.name):
             return False, f"{female_agent.name} is already pregnant"
         
-        if female_agent.age > 45:
+        if female_agent.age > CHILDREN_UNTIL:
             return False, f"{female_agent.name} is too old to have children"
         if len(female_agent.family.get("children", [])) >= self.largest_family:
             return False, f"{female_agent.name} has enough children"
@@ -236,7 +238,7 @@ class FamilyManager:
         return True, "All requirements met"
     
     def _are_related(self, agent1: Any, agent2: Any) -> bool:
-        """Check if two agents are closely related (siblings, parent-child)."""
+        """Siblings, half-siblings, parents and children, uncles, aunts, nephews and nieces."""
         # Check if they share parents
         agent1_parents = set(agent1.family.get("parents", []))
         agent2_parents = set(agent2.family.get("parents", []))
@@ -250,9 +252,11 @@ class FamilyManager:
         if agent2.name in agent1.family.get("parents", []):
             return True
         
-        return False
+        # A brother or sister of the mother or father
+        return bool(agent1_parents & set(agent2.family.get("siblings", []))
+                    or agent2_parents & set(agent1.family.get("siblings", [])))
     
-    def _recently_reproduced(self, agent: Any, world_day: int, cooldown_days: int = 365) -> bool:
+    def _recently_reproduced(self, agent: Any, world_day: int, cooldown_days: int = 2 * DAYS_PER_YEAR) -> bool:
         """Check if agent has reproduced within cooldown period."""
         last_birth = self.last_births.get(agent.name)
         return last_birth is not None and world_day - last_birth < cooldown_days
@@ -278,27 +282,10 @@ class FamilyManager:
         # Generate child gender
         child_gender = random.choice(["male", "female"])
         
-        # Choose name based on gender and cultural preferences
-        male_names = [
-            "Aiden", "Caleb", "Ethan", "Finn", "Gabriel", "Isaac", "Jasper", "Knox",
-            "Liam", "Miles", "Noah", "Owen", "Phoenix", "River", "Sage", "Theo"
-        ]
-        female_names = [
-            "Aria", "Blair", "Clara", "Eden", "Fiona", "Grace", "Harper", "Iris", 
-            "Jade", "Kira", "Luna", "Maya", "Nora", "Olive", "Quinn", "River"
-        ]
-        
-        if child_gender == "male":
-            child_name = random.choice(male_names)
-        else:
-            child_name = random.choice(female_names)
-        
-        # Ensure unique name
-        if simulation_engine:
-            existing_names = [agent.name for agent in simulation_engine.agents]
-            while child_name in existing_names:
-                base_name = random.choice(male_names if child_gender == "male" else female_names)
-                child_name = f"{base_name}{random.randint(1, 99)}"
+        # Nobody is named after somebody who has lived here before
+        taken = {agent.name for agent in simulation_engine.agents} if simulation_engine else set()
+        free = [name for name in names_for(child_gender) if name not in taken]
+        child_name = random.choice(free[:40]) if free else f"{parent1.name}s {self.next_agent_id}"
         
         # Determine family name inheritance 
         # Children inherit family name from one parent (traditionally from father, but can vary)
@@ -443,8 +430,8 @@ class FamilyManager:
         if not can_reproduce:
             return None
         
-        # Tried every day, this means a few months for a healthy young couple
-        base_chance = 0.018
+        # Tried every day, this means about a year of life for a healthy young couple
+        base_chance = 0.04
         
         # Modify chance based on health, age, and fertility
         health_modifier = (agent1.health + agent2.health) / 2
@@ -564,7 +551,7 @@ class FamilyManager:
 
 class PregnancyManager:
     """
-    Manages pregnancies with realistic 9-month gestation periods.
+    Manages pregnancies of nine months, at the pace at which people age.
     """
     
     def __init__(self):
@@ -578,7 +565,7 @@ class PregnancyManager:
             Pregnancy data dictionary
         """
         pregnancy_id = f"pregnancy_{conception_day}_{mother.name}_{father.name}"
-        gestation_days = 270  # 9 months (30 days per month)
+        gestation_days = NINE_MONTHS
         due_date = conception_day + gestation_days
         
         pregnancy_data = {

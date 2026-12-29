@@ -77,6 +77,8 @@ class Situation:
 
 
 class Undertakings:
+    last_left = -1  # the day on which people last set out for a village of their own
+
     def __init__(self) -> None:
         self.open: List[Undertaking] = []
         self.done: List[Dict[str, Any]] = []  # {"kind", "by", "day", "worked"}
@@ -245,8 +247,9 @@ class Undertakings:
             return [self._drop(one, founder, day, "it never came to it")]
         if situation.season not in ("spring", "summer") or situation.hungry:
             return []
-        if any(agent.guest_of is not None for agent in group):
-            return []
+        if any(agent.guest_of is not None for agent in group) or self.last_left == day:
+            return []  # Two groups on the same day could want the same place
+        self.last_left = day
         self._finish(one, True, day)
         for agent in group:
             self.rest_until[f"{agent.name} {VILLAGE}"] = day + 5 * REST  # a new home keeps them busy for years

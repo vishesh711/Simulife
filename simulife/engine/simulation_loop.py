@@ -10,6 +10,7 @@ import traceback
 import os
 from typing import Dict, List, Any, Optional
 from ..agents.base_agent import BaseAgent
+from ..agents.lifespan import DAYS_PER_YEAR, GROWN_UP, NINE_MONTHS
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState
 from . import savegame
@@ -177,6 +178,7 @@ class SimulationEngine:
         # Problems that did not stop the simulation, so callers can surface them
         self.load_errors: List[str] = []
         self.system_errors: Dict[str, int] = {}
+        self.days_per_year = DAYS_PER_YEAR  # the pace of life in this world, see lifespan.py
         
         # Load agents from configs
         self._load_agents()
@@ -271,6 +273,14 @@ class SimulationEngine:
             agent, {"cause": DeathCause.DISEASE.value, "circumstances": "died of the fever"}, self.world.current_day
         )
         self._mourn({"agent": name, "age": agent.age, "of": "of the fever"})
+
+    def _grow_up(self) -> None:
+        """The day on which a child of the village is a child no more."""
+        for agent in self._living().values():
+            parents = agent.family.get("parents", [])
+            if parents and self.world.current_day - agent.birth_day == GROWN_UP * DAYS_PER_YEAR:
+                self._announce([agent.name], "grown_up", f"{agent.name}, the child of {' and '.join(parents)}, is grown up now", 0.8)
+                agent.memory.store_memory("I am not a child any more", importance=0.8, emotion="proud", memory_type="life_milestone")
 
     def _mourn(self, death: Dict[str, Any]) -> None:
         """The village hears of a death, and those who were close grieve."""
@@ -530,6 +540,7 @@ class SimulationEngine:
                 for event in aging_events:
                     if event["type"] == "death":
                         self._mourn(event)
+                self._grow_up()
                 day_summary["aging_events"] = aging_events
             except Exception as e:
                 self._report_error("mortality system", e)
@@ -993,7 +1004,9 @@ class SimulationEngine:
         """Add whoever arrives today to the village they come to."""
         newcomers = []
         for village in self.settlements.lived_in:
-            config = traveller(self.world, self.settlements.residents(self.agents, village.id), self.agents)
+            people = self.settlements.residents(self.agents, village.id)
+            alone = self.love_romance_system.alone(people, self.world.current_day)
+            config = traveller(self.world, people, self.agents, alone)
             if config is None:
                 continue
             newcomer = BaseAgent(config, self.world.current_day)
@@ -1176,10 +1189,29 @@ class SimulationEngine:
             if type(saved) is type(current) and hasattr(saved, "__dict__"):
                 vars(saved).update({key: value for key, value in vars(current).items() if key not in vars(saved)})
             setattr(self, name, saved)
+        if state.get("days_per_year") != DAYS_PER_YEAR:
+            self._change_pace(state.get("days_per_year", 365))
         if "settlements" not in state:
             self.settlements = Settlements(self.civilisation)
         self.daily_life.settlements, self.daily_life.neighbours = self.settlements, self.neighbours
         self.daily_life.wild, self.daily_life.hardships = self.wild_animals, self.hardships
+
+    def _change_pace(self, before: int) -> None:
+        """A world saved when people aged at another pace. Everyone stays as old as they are."""
+        day, pace = self.world.current_day, DAYS_PER_YEAR / before
+        for agent in self.agents:
+            if agent.is_alive:
+                agent.birth_day = day - int((day - agent.birth_day) * pace)
+        births = self.family_manager.last_births
+        births.update({name: day - round((day - born) * pace) for name, born in births.items()})
+        for one in self.family_manager.pregnancy_manager.active_pregnancies.values():
+            one["conception_day"] = day - round((day - one["conception_day"]) * pace)
+            one["due_date"] = one["conception_day"] + NINE_MONTHS
+            one["gestation_days"] = NINE_MONTHS
+        usual = LoveRomanceSystem()
+        self.love_romance_system.days_until_engagement = usual.days_until_engagement
+        self.love_romance_system.mourning_days = usual.mourning_days
+        self.days_per_year = DAYS_PER_YEAR
 
     def save_simulation(self, save_name: str) -> None:
         """Save the complete world: every person, memory and system."""

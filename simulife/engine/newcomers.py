@@ -1,18 +1,22 @@
 """
 Newcomers: travellers who settle in the village.
 
-A handful of founders is too few to last. While the village is small, now and
-then someone comes over the mountains and stays, bringing their own character
-and skills. Nobody travels in winter, or settles where people go hungry.
+A handful of founders is too few to last. While the village is small or its people
+grow old, now and then someone comes over the mountains and stays, bringing their own
+character and skills. Travellers also like to stay where somebody young is on their own.
+Nobody travels in winter, or settles where people go hungry.
 """
 
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-SMALL_VILLAGE = 8  # Below this many adults, people are welcome and come often
-FULL_VILLAGE = 12  # From this many adults on, nobody new settles
+from ..agents.lifespan import CHILDREN_UNTIL, names_for
 
-DAYS_BETWEEN = {"small": 45, "growing": 240}
+SMALL_VILLAGE = 8  # Below this many people who are not old yet, others are welcome and come often
+FULL_VILLAGE = 12  # From this many people on, children included, nobody new settles
+CROWDED_VILLAGE = 15  # From this many on, not even for love
+
+DAYS_BETWEEN = {"small": 45, "alone": 90, "growing": 240}
 
 NAMES = {
     "female": ["Maren", "Sela", "Tamsin", "Orla", "Wren", "Isolde", "Hanne", "Yara", "Runa", "Petra", "Zora", "Linnea"],
@@ -47,20 +51,31 @@ CALLINGS = [
 ]
 
 
-def traveller(world: Any, agents: List[Any], everyone: Optional[List[Any]] = None) -> Optional[Dict[str, Any]]:
-    """Who arrives today where `agents` live, as an agent configuration, or None on most days."""
-    adults = [agent for agent in agents if agent.is_alive and agent.age >= 18]
-    if not adults or len(adults) >= FULL_VILLAGE or world.season == "winter" or hungry(adults):
+def traveller(
+    world: Any, agents: List[Any], everyone: Optional[List[Any]] = None, alone: Optional[List[Tuple[int, List[str]]]] = None
+) -> Optional[Dict[str, Any]]:
+    """Who arrives today where `agents` live, as an agent configuration, or None on most days.
+    `alone` has the age of everyone who finds nobody to love here, and the genders they fall in love with."""
+    living = [agent for agent in agents if agent.is_alive]
+    adults = [agent for agent in living if agent.age >= 18]
+    if not adults or len(living) >= (CROWDED_VILLAGE if alone else FULL_VILLAGE) or world.season == "winter" or hungry(adults):
         return None
-    pace = "small" if len(adults) < SMALL_VILLAGE else "growing"
+    younger = sum(agent.age <= CHILDREN_UNTIL for agent in living)
+    pace = "small" if younger < SMALL_VILLAGE else "alone" if alone else "growing"
     if random.random() >= 1 / DAYS_BETWEEN[pace]:
         return None
 
     women = sum(agent.gender == "female" for agent in adults)
     fewer = "female" if women < len(adults) / 2 else "male"
     gender = fewer if random.random() < 0.75 else random.choice(["female", "male"])
+    age = random.randint(20, 34)
+    if alone and random.random() < 0.8:
+        near, genders = random.choice(alone)
+        gender, age = random.choice(genders), max(18, near + random.randint(-4, 4))
     taken = {agent.name for agent in everyone or agents}
     names = [name for name in NAMES[gender] if name not in taken]
+    if not names:
+        names = [name for name in names_for(gender) if name not in taken][:40]
     if not names:
         return None
 
@@ -69,7 +84,7 @@ def traveller(world: Any, agents: List[Any], everyone: Optional[List[Any]] = Non
     return {
         "id": f"newcomer_{name.lower()}",
         "name": name,
-        "age": random.randint(20, 34),
+        "age": age,
         "gender": gender,
         "traits": list(traits),
         "personality_scores": {

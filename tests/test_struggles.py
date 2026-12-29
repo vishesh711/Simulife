@@ -155,8 +155,13 @@ def test_after_failing_they_ask_someone_for_help(quiet, monkeypatch):
     assert one.helper and one.asked == [one.helper]
     talks = [talk for talk in quiet.daily_life.conversations if talk.occasion == "help"]
     assert talks and set(talks[0].participants) == {"Kara", one.helper}
-    try_again(quiet, one)
-    assert any(a.agent == one.helper and "helps Kara" in a.description for a in quiet.daily_life.activities)
+    helped = False
+    for _ in range(8):  # on a rainy day they only talk about it
+        try_again(quiet, one)
+        helped = helped or any(
+            a.agent == one.helper and "helps Kara" in a.description for a in quiet.daily_life.activities
+        )
+    assert helped
 
 
 def test_nobody_tinkers_while_people_go_hungry(quiet):

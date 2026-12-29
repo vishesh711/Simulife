@@ -26,6 +26,20 @@ village of their own and the two villages visit each other. In some worlds nobod
 
 ![A village with fields and a goat pen beside a river, founded by people who left the first one](images/two-villages.jpg)
 
+## Lives and generations
+
+People grow a year older every 30 days, so whoever watches can see whole lives. The seasons keep their own pace.
+
+- **Children**: most couples want about two. A pregnancy lasts nine months of life, which is 22 days. Children take after
+  both parents, help with the work from six on, and are grown up at sixteen, after 480 days. Then they fall in love and
+  have children of their own.
+- **Old age**: hair turns grey, steps get slower, and the risk of dying doubles about every seven years of life. Most
+  people who grow up reach their seventies, and nobody lives for ever.
+- **The village goes on**: somebody young who finds nobody to love may meet a traveller who stays. In a crowded village
+  people want fewer children. Not everyone has children, and an accident or a fever can take somebody early.
+
+Click a person to see whose child they are and which children they have.
+
 ## What they start by themselves
 
 Nothing here is planned. A wish grows in somebody out of their own life, they ask the others face to face, and everyone
