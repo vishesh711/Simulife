@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from simulife.engine import savegame
 from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
+from simulife.engine.dialogue_writer import AFTERMATH
 from simulife.engine.simulation_loop import SimulationEngine
 
 AGENT_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "agent_configs")
@@ -218,7 +219,9 @@ def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
         "day": describe_day(engine, living),
         # The next morning's events are already decided, but nobody has seen them yet.
         "events": [
-            describe_event(event) for event in reversed(engine.world.events) if event.day < engine.world.current_day
+            describe_event(event)
+            for event in reversed(engine.world.events)
+            if event.day < engine.world.current_day and AFTERMATH not in event.description
         ],
         "wellbeing": describe_wellbeing(engine, living),
         "milestones": describe_milestones(engine),
@@ -254,6 +257,16 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
             "problem": engine.daily_life.model_problem,
             "planProblem": engine.daily_life.plan_problem,
         },
+        "works": [
+            {
+                "day": shown_day(work.day),
+                "kind": work.kind,
+                "subject": work.subject,
+                "creator": work.creator,
+                "lost": work.lost,
+            }
+            for work in engine.cultural_artifact_system.artifacts.values()
+        ],
     }
 
 
@@ -309,6 +322,16 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "emotionIntensity": round(agent.emotion_intensity * 100),
         "currentGoal": agent.current_goal or None,
         "thought": plan.thought if plan else None,
+        "calling": engine.specialization_system.title(agent.name) or None,
+        "quarrels": [
+            {"with": next(name for name in quarrel.people if name != agent.name), "over": quarrel.reason}
+            for quarrel in engine.conflict_system.active_conflicts.values()
+            if agent.name in quarrel.people
+        ],
+        "changes": [
+            {"day": shown_day(change["day"]), "became": change["became"], "because": change["because"]}
+            for change in engine.character_system.changes_of(agent.name)
+        ],
         "goals": agent.goals,
         "traits": agent.traits,
         "personality": {name: round(score * 100) for name, score in agent.personality_scores.items()},

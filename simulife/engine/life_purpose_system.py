@@ -423,8 +423,8 @@ class LifePurposeSystem:
             return False
         
         # Must have developed some skills
-        if hasattr(agent, 'advanced_skills'):
-            skilled_areas = sum(1 for skill in agent.advanced_skills.values() if skill.level > 0.3)
+        if isinstance(agent.skills, dict):
+            skilled_areas = sum(1 for level in agent.skills.values() if level > 0.3)
             if skilled_areas < 2:
                 return False
         

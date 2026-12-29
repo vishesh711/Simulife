@@ -59,6 +59,26 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
         </ul>
       </section>
 
+      {state.works.length > 0 && (
+        <section>
+          <h3>What they made</h3>
+          <ul className="entries">
+            {[...state.works].reverse().map((work) => (
+              <li key={`${work.day}${work.kind}${work.subject}`}>
+                <span className="quiet">Day {work.day}</span>
+                <span>
+                  A {work.kind} of {work.subject}
+                  <span className="quiet">
+                    , by {work.creator}
+                    {work.lost && '. Nobody remembers it any more'}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section>
         <h3>Events</h3>
         {events.length === 0 && <p className="quiet">Nothing has happened yet.</p>}

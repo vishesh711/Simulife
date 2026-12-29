@@ -62,9 +62,10 @@ def write_day(
     talks: List[Any],
     way_of_life: str = "",
     thoughts: Optional[Dict[str, str]] = None,
+    circumstances: Any = None,
 ) -> Dict[str, WrittenTalk]:
     """The day's talks by conversation id. Talks the model got wrong are left out. Raises ModelError if all are."""
-    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life, thoughts or {})}"
+    prompt = f"{INSTRUCTIONS}\n\n{describe_day(world, people, activities, talks, way_of_life, thoughts or {}, circumstances)}"
     answer = parse_json(provider.generate_response(prompt, max_tokens=MAX_TOKENS, temperature=None))
     written = {}
     rows = answer.get("talks")
@@ -81,21 +82,30 @@ def write_day(
 
 
 def describe_day(
-    world: Any, people: List[Any], activities: List[Any], talks: List[Any], way_of_life: str, thoughts: Dict[str, str]
+    world: Any,
+    people: List[Any],
+    activities: List[Any],
+    talks: List[Any],
+    way_of_life: str,
+    thoughts: Dict[str, str],
+    circumstances: Any = None,
 ) -> str:
     recent = recent_events(world, 3)
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
     if way_of_life:
         parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
+    if circumstances and circumstances.stories:
+        parts.append(f"They tell each other the {', the '.join(circumstances.stories)}.")
     parts.append("\nVILLAGERS")
-    parts += [describe_person(agent, activities, thoughts) for agent in people]
+    parts += [describe_person(agent, activities, thoughts, circumstances) for agent in people]
     parts.append("\nTALKS")
     by_name = {agent.name: agent for agent in people}
+    sparks_today: List[str] = []
     for number, talk in enumerate(talks, 1):
         place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
         parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
-        parts.append(f"   Spark: {spark(talk, activities)}")
+        parts.append(f"   Spark: {spark(talk, activities, circumstances, sparks_today)}")
         if len(talk.participants) == 2:
             for name, other in (talk.participants, talk.participants[::-1]):
                 for memory in memories_of(by_name[name], other):
@@ -103,10 +113,13 @@ def describe_day(
     return "\n".join(parts)
 
 
+AFTERMATH = "deals with the aftermath of"  # worlds saved by an older version are full of these
+
+
 def recent_events(world: Any, limit: int) -> List[str]:
     """What happened in the last days. The routine notes about older events say nothing and are left out."""
     happened = [event.description for event in world.events if event.day >= world.current_day - 3]
-    return [text for text in happened if "deals with the aftermath of" not in text][-limit:]
+    return [text for text in happened if AFTERMATH not in text][-limit:]
 
 
 # What sets a talk off, for {a} and {b}. By the fire {a} and {b} are two of those present.
@@ -135,10 +148,16 @@ SPARKS = {
 }
 
 
-def spark(talk: Any, activities: List[Any]) -> str:
-    """Why two people start talking, and what each of them really did just before."""
+def spark(talk: Any, activities: List[Any], circumstances: Any = None, used: Optional[List[str]] = None) -> str:
+    """Why two people start talking, and what each of them did just before. Avoids the ideas in `used`."""
     a, b = random.sample(talk.participants, 2)
-    text = random.choice(SPARKS[talk.tone]).format(a=a, b=b) + "."
+    used = [] if used is None else used
+    choice = random.choice([idea for idea in SPARKS[talk.tone] if idea not in used] or SPARKS[talk.tone])
+    used.append(choice)
+    text = choice.format(a=a, b=b) + "."
+    quarrel = circumstances and len(talk.participants) == 2 and circumstances.quarrel_of(a, b)
+    if quarrel:
+        text = f"{a} and {b} quarrel over {quarrel.reason}. They go on with it, or one of them tries to end it."
     for name in (a, b):
         done = [
             activity.description
@@ -150,13 +169,13 @@ def spark(talk: Any, activities: List[Any]) -> str:
     return text
 
 
-def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str]) -> str:
+def describe_person(agent: Any, activities: List[Any], thoughts: Dict[str, str], circumstances: Any = None) -> str:
     work = [f"{clock(a.start)} {a.description}" for a in activities if a.agent == agent.name and a.kind != "talk"]
     thought = f' Thought this morning: "{thoughts[agent.name]}"' if thoughts.get(agent.name) else ""
-    return f"{describe_state(agent)} Today: {'; '.join(work) or 'nothing much'}.{thought}"
+    return f"{describe_state(agent, circumstances)} Today: {'; '.join(work) or 'nothing much'}.{thought}"
 
 
-def describe_state(agent: Any) -> str:
+def describe_state(agent: Any, circumstances: Any = None) -> str:
     """Who someone is and how they are doing."""
     # Imported here because daily_life uses this module.
     from .daily_life import infinitive, relationship_word
@@ -164,10 +183,21 @@ def describe_state(agent: Any) -> str:
     bonds = [f"{name} ({relationship_word(value)})" for name, value in agent.relationships.items()]
     state = "ill or hurt" if agent.health < 0.4 else "weak" if agent.health < 0.7 else "healthy"
     tired = ", exhausted" if agent.energy < 0.3 else ""
+    life = ""
+    if circumstances:
+        calling, change = circumstances.callings.get(agent.name), circumstances.changes.get(agent.name)
+        quarrels = [
+            f"{next(name for name in quarrel.people if name != agent.name)} over {quarrel.reason}"
+            for quarrel in circumstances.quarrels
+            if agent.name in quarrel.people
+        ]
+        life += f" Known as a {calling}." if calling else ""
+        life += f" {change[:1].upper()}{change[1:]}." if change else ""
+        life += f" Quarrels with {' and with '.join(quarrels)}." if quarrels else ""
     return (
         f"- {agent.name}, {agent.gender}, {agent.age}. {', '.join(agent.traits)}. "
         f"Feels {agent.emotion}, {state}{tired}. Wants to {infinitive(agent)}. "
-        f"Knows {', '.join(bonds) or 'nobody well'}."
+        f"Knows {', '.join(bonds) or 'nobody well'}.{life}"
     )
 
 

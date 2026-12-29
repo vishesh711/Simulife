@@ -60,13 +60,15 @@ def test_agents_and_events_come_from_the_engine(serve):
         assert agents[agent.name]["memoriesCount"] == len(agent.memory.memories)
 
     events = client.get("/api/events?limit=3").json()["events"]
-    assert [e["id"] for e in events] == [e.event_id for e in reversed(runner.engine.world.events[-3:])]
+    world = runner.engine.world
+    past = [e.event_id for e in world.events if e.day < world.current_day]  # not yet the coming morning's
+    assert [e["id"] for e in events] == past[:-4:-1]
 
     milestones = client.get("/api/milestones").json()["milestones"]
     reached = {m.name for m in runner.engine.phase_detector.milestone_tracker.completed_milestones}
     assert reached and {m["id"] for m in milestones if m["achievedDay"] is not None} == reached
     assert client.get("/api/wellbeing").json()["averageHealth"] == round(
-        100 * sum(agent.health for agent in runner.engine.agents) / 5
+        100 * sum(agent.health for agent in runner.engine.agents) / len(runner.engine.agents)
     )
 
 

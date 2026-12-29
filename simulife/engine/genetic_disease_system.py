@@ -436,16 +436,13 @@ class GeneticDiseaseSystem:
             if not agent.is_alive:
                 continue
             
-            agent_genetics = self.agent_genetics.get(agent.id, {})
+            if agent.id not in self.agent_genetics:
+                self.initialize_agent_genetics(agent)  # founders and newcomers bring their own
             
-            for disease_id, carrier_info in agent_genetics.items():
-                if not carrier_info.expressed:
-                    # Check if disease should manifest
-                    if (carrier_info.age_of_onset and 
-                        agent.age >= carrier_info.age_of_onset and 
-                        not carrier_info.expressed):
-                        
-                        carrier_info.expressed = True
+            for disease_id, carrier_info in self.agent_genetics[agent.id].items():
+                if carrier_info.expressed and carrier_info.severity is None:
+                    # It lies in their nature, but shows only from a certain age on
+                    if agent.age >= carrier_info.age_of_onset:
                         carrier_info.severity = self._determine_initial_severity(self.diseases[disease_id])
                         
                         disease_events.append({
@@ -459,13 +456,14 @@ class GeneticDiseaseSystem:
                         
                         # Add memory of disease onset
                         agent.memory.store_memory(
-                            f"Developed {self.diseases[disease_id].name} at age {agent.age}",
+                            f"Something is wrong with my body. I have {self.diseases[disease_id].symptoms[0]}",
                             importance=0.8,
+                            emotion="worried",
                             memory_type="health"
                         )
                 
                 # Apply disease effects if active
-                if carrier_info.expressed:
+                if carrier_info.severity is not None:
                     disease_effect = self._apply_disease_effects(agent, disease_id, carrier_info, current_day)
                     if disease_effect:
                         disease_events.append(disease_effect)

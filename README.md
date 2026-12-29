@@ -99,6 +99,22 @@ Dates are what archaeologists currently think. Some early ones, such as the firs
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 
+### Life leaves its marks
+
+- **Learning**: people get better at the work they do, faster next to somebody who knows it well. Whoever keeps doing
+  the same work becomes known for it, as the hunter, the healer or the storyteller.
+- **Quarrels**: two people can fall out over a borrowed knife or who decides for everyone. Then they avoid each other
+  or speak sharply, until they make peace or a friend helps them. A quarrel that lasts too long ends the friendship.
+- **Loss**: a death is mourned by those who were close.
+- **Stories and things**: people sing, tell, paint, carve and weave what happened to them. A song nobody passes on is
+  lost with the last person who knew it.
+- **Character**: a birth, a loss, a quarrel or a great discovery can change who someone is. The same loss may leave one
+  person bitter and another gentle, depending on who they were before. This takes a year or more between changes. With
+  an AI model, it decides who they become.
+
+Click a person to see what they are known for, whom they quarrel with and how life changed them. The Chronicle lists
+what the village has made.
+
 ### Let an AI model decide and speak for them
 
 Get a free API key for [Nemotron 3.5 Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) from

@@ -6,6 +6,7 @@ import pytest
 
 from simulife.agents.base_agent import BaseAgent
 from simulife.engine import newcomers
+from simulife.engine.conflict_system import Quarrel
 from simulife.engine.love_romance_system import RelationshipStatus
 
 
@@ -113,6 +114,20 @@ def test_the_widowed_mourn_before_they_love_again(engine):
     assert kara.relationship_status == RelationshipStatus.WIDOWED
     assert not romance._is_free(kara, 100)
     assert romance._is_free(kara, 400)
+
+
+def test_nobody_marries_in_the_middle_of_a_quarrel(engine):
+    romance = engine.love_romance_system
+    kara, theron = person(engine, "Kara"), person(engine, "Theron")
+    attraction = romance._create_romantic_attraction(kara, theron, 0.8, 0)
+    relationship = romance._create_romantic_relationship(kara, theron, attraction, 0)
+    romance.active_relationships[relationship.id] = relationship
+    relationship.status, relationship.wedding_planned, relationship.wedding_day = RelationshipStatus.ENGAGED, True, 10
+    quarrel = Quarrel(("Kara", "Theron"), "a borrowed knife", 5)
+    romance.process_daily_romantic_development(engine.agents, 10, [quarrel])
+    assert relationship.status == RelationshipStatus.ENGAGED
+    romance.process_daily_romantic_development(engine.agents, 11, [])
+    assert relationship.status == RelationshipStatus.MARRIED
 
 
 def test_newcomers_settle_while_the_village_is_small(engine, monkeypatch):

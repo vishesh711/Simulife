@@ -47,10 +47,18 @@ class Memory:
 
 
 class MemoryManager:
-    """Manages vector-based memory storage and retrieval for an agent."""
+    """
+    Manages vector-based memory storage and retrieval for an agent.
+
+    The same thing happening again within a month is nothing new, so it is kept once.
+    """
+
+    SAME_OLD = 30  # days
     
     def __init__(self, agent_name: str, model_name: str = "all-MiniLM-L6-v2"):
         self.agent_name = agent_name
+        self.today = 0  # the engine keeps this up to date
+        self._last_kept: Dict[str, int] = {}  # what was remembered on which day
         self.model_name = model_name
         self.memories: List[Memory] = []
         # Kept up to date with every memory, so that looking back stays fast after years
@@ -62,13 +70,17 @@ class MemoryManager:
         self.index = faiss.IndexFlatL2(EMBEDDING_DIM)
 
     def store_memory(self, content: str, importance: float = 1.0, 
-                    emotion: str = "neutral", day: int = 0, 
+                    emotion: str = "neutral", day: Optional[int] = None,
                     memory_type: str = "experience") -> None:
-        """Store a new memory."""
+        """Store a new memory, of today unless a day is given."""
+        day = self.today if day is None else day
+        if 0 <= day - self._last_kept.get(content, -self.SAME_OLD) < self.SAME_OLD:
+            return
         self._keep(Memory(content, importance, emotion, day, memory_type))
 
     def _keep(self, memory: Memory) -> None:
         self.memories.append(memory)
+        self._last_kept[memory.content] = memory.day
         self._by_day[memory.day].append(memory)
         self._by_type[memory.memory_type].append(memory)
         self._emotions[memory.emotion] += 1
@@ -159,6 +171,7 @@ class MemoryManager:
         self.__init__(state["agent_name"], state["model_name"])
         for memory in state["memories"]:
             self._keep(memory)
+        self.today = max(self._by_day, default=0)
 
     def get_memory_stats(self) -> Dict[str, Any]:
         """Get statistics about stored memories."""

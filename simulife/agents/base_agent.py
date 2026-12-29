@@ -162,6 +162,7 @@ class BaseAgent:
 
     def restore_state(self, state: Dict[str, Any]) -> None:
         vars(self).update(state)
+        vars(self).pop("advanced_skills", None)  # an older version kept a second set of skills that nobody used
         self.brain = self._make_brain()
 
     def reflect(self, world_context: Optional[str] = None) -> str:

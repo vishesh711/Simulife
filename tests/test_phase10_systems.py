@@ -109,7 +109,7 @@ class TestLifePurposeSystem:
         agent.age = 16
         agent.memory = Mock()
         agent.memory.get_recent_memories.return_value = [Mock() for _ in range(60)]
-        agent.advanced_skills = {"skill1": Mock(level=0.5), "skill2": Mock(level=0.4)}
+        agent.skills = {"skill1": 0.5, "skill2": 0.4}
 
         assert system._is_ready_for_purpose_discovery(agent) == False
 

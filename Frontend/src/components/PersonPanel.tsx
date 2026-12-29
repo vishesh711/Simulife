@@ -32,6 +32,7 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) 
       <div>
         <h2>{agent.name}</h2>
         <p className="quiet">
+          {agent.calling && `${agent.calling[0].toUpperCase()}${agent.calling.slice(1)}, `}
           {agent.age} years old, feels {agent.emotion}
         </p>
       </div>
@@ -44,10 +45,31 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) 
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
     <p className="quiet">{agent.traits.join(', ')}</p>
+    {agent.quarrels.map((quarrel) => (
+      <p key={quarrel.with} className="failure">
+        Quarrels with {quarrel.with} over {quarrel.over}.
+      </p>
+    ))}
 
     <Level label="Health" value={agent.health} />
     <Level label="Energy" value={agent.energy} />
     <Level label="Contentment" value={agent.lifeSatisfaction} />
+
+    {agent.changes.length > 0 && (
+      <section>
+        <h3>How life changed them</h3>
+        <ul className="entries">
+          {[...agent.changes].reverse().map((change) => (
+            <li key={change.day}>
+              <span className="quiet">Day {change.day}</span>
+              <span>
+                Became {change.became} since {change.because}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
 
     {Object.keys(agent.relationships).length > 0 && (
       <section>

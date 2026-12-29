@@ -116,7 +116,7 @@ class AdvancedEventSystem:
         templates["ancient_artifact"] = EventTemplate(
             event_type=EventType.DISCOVERY,
             name="Huge Old Bones",
-            description_template="{discoverer} finds the bones of a huge animal nobody has ever seen, near the {location}",
+            description_template="{discoverer} finds the bones of a huge animal nobody has ever seen, near {location}",
             conditions={"has_explorers": True, "location": ["forest", "mountains"]},
             effects={
                 "world_mystery": +1,
@@ -296,8 +296,6 @@ class AdvancedEventSystem:
                 })
         
         # Generate follow-up events
-        follow_up_events = self._generate_follow_up_events(world_state, agents)
-        generated_events.extend(follow_up_events)
         
         return generated_events
     
@@ -453,36 +451,6 @@ class AdvancedEventSystem:
                             elif current_rel == "acquaintance" and bond_change > 0.3:
                                 agent1.relationships[agent2_name] = "friend"
                                 agent2.relationships[agent1_name] = "friend"
-    
-    def _generate_follow_up_events(self, world_state: Any, agents: List[Any]) -> List[Dict[str, Any]]:
-        """Generate events that follow from recent events."""
-        follow_up_events = []
-        
-        # Look at recent events for potential follow-ups
-        for recent_event in self.recent_events[-7:]:  # Last week's events
-            template = self.event_templates.get(recent_event["template"])
-            if not template or not template.follow_up_events:
-                continue
-            
-            # Small chance for follow-up
-            if random.random() < 0.2:  # 20% chance for follow-up
-                follow_up_name = random.choice(template.follow_up_events)
-                
-                # Generate a simple follow-up event
-                follow_up = {
-                    "type": "follow_up",
-                    "name": f"Aftermath: {follow_up_name.replace('_', ' ').title()}",
-                    "description": f"The community deals with the aftermath of {template.name}",
-                    "day": world_state.current_day,
-                    "participants": recent_event["data"]["participants"],
-                    "location": recent_event["data"]["location"],
-                    "importance": recent_event["data"]["importance"] * 0.7,
-                    "parent_event": recent_event["template"]
-                }
-                
-                follow_up_events.append(follow_up)
-        
-        return follow_up_events
     
     def get_event_history_summary(self, days: int = 30) -> Dict[str, Any]:
         """Get a summary of recent events for analysis."""

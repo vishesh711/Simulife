@@ -52,6 +52,8 @@ export interface SimulationState {
     /** Why it did not decide today */
     planProblem: string | null;
   };
+  /** Stories, songs and things people made */
+  works: { day: number; kind: string; subject: string; creator: string; lost: boolean }[];
 }
 
 export interface Discovery {
@@ -81,6 +83,11 @@ export interface Agent {
   currentGoal: string | null;
   /** What they thought this morning when they decided about their day */
   thought: string | null;
+  /** What the village knows them as, such as "hunter" */
+  calling: string | null;
+  quarrels: { with: string; over: string }[];
+  /** How life changed them */
+  changes: { day: number; became: string; because: string }[];
   goals: string[];
   traits: string[];
   personality: Record<string, number>;

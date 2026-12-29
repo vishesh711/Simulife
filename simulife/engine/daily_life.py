@@ -150,6 +150,28 @@ WORK = {
     "rest": Work("village_center", "rests at home", "rested for a while", ("meditation",), ("peace",), {}),
 }
 
+# What someone's character draws them to
+DRAWN_TO = {
+    "adventurous": ("explore", "hunt"),
+    "restless": ("explore", "hunt"),
+    "curious": ("study", "explore"),
+    "brave": ("hunt", "explore"),
+    "protective": ("guard", "build"),
+    "cautious": ("guard", "wood"),
+    "suspicious": ("guard",),
+    "practical": ("build", "craft", "wood"),
+    "patient": ("fish", "farm", "craft"),
+    "kind": ("herbs", "forage"),
+    "gentle": ("herbs", "forage"),
+    "empathetic": ("herbs",),
+    "wise": ("study",),
+    "withdrawn": ("explore", "fish"),
+    "competitive": ("hunt", "craft"),
+    "ambitious": ("guard", "craft"),
+    "proud": ("hunt", "craft"),
+    "loyal": ("water", "well", "farm"),
+}
+
 SEASON_HARVEST = {"spring": 1.0, "summer": 1.2, "autumn": 1.3, "fall": 1.3, "winter": 0.75}
 
 
@@ -175,6 +197,21 @@ class Conversation:
     tone: str
     lines: List[Dict[str, str]]
     by_model: bool = False
+    bond: str = "same"  # whether it brought them "closer" or left them "colder", if a model wrote it
+
+
+@dataclass
+class Circumstances:
+    """What the rest of the simulation knows about people that shapes their day."""
+
+    quarrels: List[Any] = field(default_factory=list)  # see conflict_system.py
+    turning_points: Dict[str, List[str]] = field(default_factory=dict)  # name -> what brought them there
+    callings: Dict[str, str] = field(default_factory=dict)  # name -> "hunter"
+    changes: Dict[str, str] = field(default_factory=dict)  # name -> how life last changed them
+    stories: List[str] = field(default_factory=list)  # what they tell each other by the fire
+
+    def quarrel_of(self, *people: str) -> Optional[Any]:
+        return next((quarrel for quarrel in self.quarrels if set(quarrel.people) == set(people)), None)
 
 
 class DailyLife:
@@ -188,6 +225,7 @@ class DailyLife:
         self.plans: Dict[str, Plan] = {}  # what the model decided for the last day, by name
         self.plan_problem: Optional[str] = None  # why it did not decide that day
         self.aims_since: Dict[str, int] = {}  # when someone last found a new aim
+        self.circumstances = Circumstances()
 
     def live_day(self, world: Any, agents: List[Any]) -> List[Dict[str, Any]]:
         """Play out one day. Returns the conversations in the engine's interaction format."""
@@ -347,6 +385,7 @@ class DailyLife:
                     score -= 0.6
                 elif resource in stock and stock[resource] < -amount:
                     score -= 5  # not enough materials
+            score += 0.25 * any(kind in DRAWN_TO.get(name, ()) for name in agent.traits)
             if kind == previous:
                 score -= 0.6
             score -= 0.35 * busy[kind]  # people spread out over what there is to do
@@ -380,9 +419,13 @@ class DailyLife:
             if not free or (random.random() > 0.55 + 0.45 * trait(speaker, "extraversion")):
                 self._rest(speaker, hours)
                 continue
-            partner = max(free, key=lambda other: closeness(speaker, other) + random.random())
+            partner = max(free, key=lambda other: self._drawn_to(speaker, other) + random.random())
             free.remove(partner)
             self._talk_where_they_are(world, speaker, partner, hours, worked)
+
+    def _drawn_to(self, agent: Any, other: Any) -> float:
+        """People keep clear of those they quarrel with, though a village is small."""
+        return closeness(agent, other) - (0.4 if self.circumstances.quarrel_of(agent.name, other.name) else 0)
 
     def _meet_as_planned(self, world: Any, free: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
         """Whoever decided to look for someone finds them, unless somebody else was faster."""
@@ -429,7 +472,10 @@ class DailyLife:
         group = location == "campfire"
         relation = "" if len(people) < 2 else relationship(people[0], people[1])
         tone = "warm" if group or relation in CLOSE else "hostile" if relation in HOSTILE else "neutral"
-        writer = Dialogue(world, people, worked, tone, self.civilisation)
+        quarrel = None if group else self.circumstances.quarrel_of(*(agent.name for agent in people))
+        if quarrel:
+            tone = "hostile"
+        writer = Dialogue(world, people, worked, tone, self.civilisation, quarrel and quarrel.reason)
         topic, lines = writer.campfire() if group else writer.pair()
         talk = Conversation(
             f"day{world.current_day}-talk{len(self.conversations) + 1}",
@@ -466,7 +512,7 @@ class DailyLife:
             if self._possible(kind, stock)
         }
         try:
-            self.plans = plan_day(provider, world, people, work, stock, self.civilisation)
+            self.plans = plan_day(provider, world, people, work, stock, self.civilisation, self.circumstances)
         except ModelError as problem:
             self.plan_problem = str(problem)
             print(f"⚠️ {self.model} did not decide what people do today. {problem}")
@@ -496,7 +542,16 @@ class DailyLife:
             return {}
         thoughts = {name: plan.thought for name, plan in self.plans.items()}
         try:
-            written = write_day(provider, world, people, self.activities, talks, self.civilisation.describe(), thoughts)
+            written = write_day(
+                provider,
+                world,
+                people,
+                self.activities,
+                talks,
+                self.civilisation.describe(),
+                thoughts,
+                self.circumstances,
+            )
         except ModelError as problem:
             self.model_problem = str(problem)
             print(f"⚠️ {self.model} did not write today's conversations. {problem}")
@@ -504,6 +559,7 @@ class DailyLife:
         for talk in talks:
             if talk.id in written:
                 talk.topic, talk.lines, talk.by_model = written[talk.id].topic, written[talk.id].lines, True
+                talk.bond = written[talk.id].bond
         return written
 
     def _take_away(self, world: Any, people: List[Any], written: Dict[str, WrittenTalk]) -> None:
@@ -546,18 +602,8 @@ class DailyLife:
     def _change_bond(agent: Any, other: Any, bond: str) -> None:
         """One talk only sometimes changes a relationship, and never who is family or a partner."""
         current = relationship(agent, other)
-        step = {
-            ("closer", "stranger"): "acquaintance",
-            ("closer", "acquaintance"): "friend",
-            ("closer", "friend"): "close friend",
-            ("colder", "close friend"): "friend",
-            ("colder", "friend"): "acquaintance",
-            ("colder", "acquaintance"): "rival",
-            ("colder", "stranger"): "rival",
-        }.get((bond, current))
-        if bond == "closer" and current in HOSTILE:
-            step = "acquaintance"
-        if step and random.random() < (0.4 if bond == "closer" else 0.25):
+        step = step_bond(current, bond)
+        if step != current and random.random() < (0.4 if bond == "closer" else 0.25):
             agent.relationships[other.name] = step
 
     @staticmethod
@@ -583,9 +629,11 @@ class Dialogue:
         worked: Dict[str, str],
         tone: str,
         civilisation: Optional[Civilisation] = None,
+        quarrel: Optional[str] = None,
     ):
         self.civilisation = civilisation or Civilisation()
         self.world, self.people, self.worked, self.tone = world, people, worked, tone
+        self.quarrel = quarrel  # what the two are quarrelling about
         self.lines: List[Dict[str, str]] = []
 
     def say(self, agent: Any, *options: str) -> None:
@@ -597,6 +645,8 @@ class Dialogue:
         a, b = self.people
         self._greet(a, b)
         topics = [self._goal, self._work, self._weather]
+        if self.quarrel:
+            topics = [self._quarrel]
         if self.tone != "hostile" and self.civilisation.hunch([self.worked[a.name]]):
             topics += [self._hunch] * 2
         if min(a.health, b.health) < 0.5:
@@ -703,6 +753,14 @@ class Dialogue:
         self.say(a, "Maybe it is foolish. I will try it anyway.", "Give me a few more days. You will see.")
         return "a strange idea"
 
+    def _quarrel(self, a: Any, b: Any) -> str:
+        self.say(
+            a, f"It is still about {self.quarrel}, is it not?", f"I have not forgotten. You know what I mean, {b.name}."
+        )
+        self.say(b, "You started this.", "I have nothing more to say about it.", "Then say you were wrong.")
+        self.say(a, "Never.", "I am tired of it too, you know.", "Not before you do.")
+        return self.quarrel
+
     def _weather(self, a: Any, b: Any) -> str:
         remark = {
             "winter": "The cold gets into everything these days.",
@@ -767,6 +825,14 @@ class Dialogue:
             "adventurous": ["Then let us go and see for ourselves!", "I would leave tonight if someone came along."],
             "optimistic": ["It will turn out well. I can feel it.", "See? Good things find us."],
             "restless": ["I cannot sit still when I hear that."],
+            "bitter": ["Nothing good ever came of that.", "Of course. And who pays for it again?"],
+            "withdrawn": ["If you say so.", "I would rather not talk about it."],
+            "suspicious": ["And who told you that?", "Something about this is not right."],
+            "stubborn": ["I said what I said.", "You will not change my mind."],
+            "cautious": ["Let us not hurry.", "And what if it goes wrong?"],
+            "brave": ["I am not afraid of it.", "Someone has to go first."],
+            "proud": ["Without me it would not have come this far."],
+            "gentle": ["Softly. There is no need to shout.", "Come, sit down first."],
         }
         options = [line for name in agent.traits for line in by_trait.get(name, [])]
         return options or ["I need to think about that.", "Maybe you are right."]
@@ -786,8 +852,27 @@ def skill_level(agent: Any, name: str) -> float:
 
 
 def relationship_word(value: Any) -> str:
-    """Relationships are plain words, except after a conflict, when they become dicts."""
+    """Relationships are plain words. Some old saves hold dicts instead."""
     return str(value.get("type", "acquaintance") if isinstance(value, dict) else value).lower()
+
+
+def step_bond(current: str, bond: str) -> str:
+    """The next word for a relationship that gets "closer" or "colder". Family stays family."""
+    if bond == "closer" and current in HOSTILE:
+        return "acquaintance"
+    return {
+        ("closer", "stranger"): "acquaintance",
+        ("closer", "acquaintance"): "friend",
+        ("closer", "ally"): "friend",
+        ("closer", "friend"): "close friend",
+        ("colder", "close friend"): "friend",
+        ("colder", "best friend"): "friend",
+        ("colder", "old friend"): "friend",
+        ("colder", "ally"): "acquaintance",
+        ("colder", "friend"): "acquaintance",
+        ("colder", "acquaintance"): "rival",
+        ("colder", "stranger"): "rival",
+    }.get((bond, current), current)
 
 
 def relationship(agent: Any, other: Any) -> str:

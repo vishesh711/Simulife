@@ -443,9 +443,6 @@ class MortalitySystem:
         
         # Update mortality statistics
         self._update_mortality_stats(death_record)
-        
-        # Notify family and friends
-        self._notify_death_to_relationships(agent, death_event, current_day)
     
     def _compile_agent_achievements(self, agent: Any) -> List[str]:
         """Compile list of significant achievements for deceased agent."""
@@ -528,12 +525,6 @@ class MortalitySystem:
         total_births = len(self.death_records)  # Simplified - would need birth tracking
         if total_births > 0:
             self.mortality_stats["infant_mortality"] = infant_deaths / total_births
-    
-    def _notify_death_to_relationships(self, deceased_agent: Any, death_event: Dict[str, Any], current_day: int):
-        """Notify family and friends about the death."""
-        # This would integrate with the memory system to add grief memories
-        # and potentially trigger grief reactions in related agents
-        pass
     
     def get_mortality_statistics(self) -> Dict[str, Any]:
         """Get comprehensive mortality statistics."""

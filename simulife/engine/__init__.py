@@ -11,10 +11,11 @@ from .resource_system import ResourceSystem
 from .environmental_system import EnvironmentalSystem
 
 # Phase 4: Advanced Behaviors Systems
-from .skill_system import SkillSystem, SkillCategory, Skill
-from .specialization_system import SpecializationSystem, SpecializationType, Specialization
-from .conflict_system import ConflictSystem, ConflictType, ConflictSeverity
-from .cultural_artifacts import CulturalArtifactSystem, ArtifactType, CulturalArtifact
+from .skill_system import SkillSystem
+from .specialization_system import SpecializationSystem
+from .conflict_system import ConflictSystem
+from .cultural_artifacts import CulturalArtifactSystem
+from .character import CharacterSystem
 
 # Phase 5: Group Dynamics Systems
 from .group_dynamics import GroupDynamicsSystem, GroupType, GroupStatus, AllianceType
@@ -64,17 +65,10 @@ __all__ = [
     'EnvironmentalSystem',
     # Phase 4 Systems
     'SkillSystem',
-    'SkillCategory',
-    'Skill',
     'SpecializationSystem',
-    'SpecializationType', 
-    'Specialization',
     'ConflictSystem',
-    'ConflictType',
-    'ConflictSeverity',
     'CulturalArtifactSystem',
-    'ArtifactType',
-    'CulturalArtifact',
+    'CharacterSystem',
     # Phase 5 Systems
     'GroupDynamicsSystem',
     'GroupType',

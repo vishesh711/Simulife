@@ -35,6 +35,15 @@ FACTORIES = {"list": list, "dict": dict, "set": set, "int": int, "float": float,
 PACKAGE = __name__.split(".")[0] + "."
 
 
+# Parts of these modules were replaced. Older worlds may still hold what is no longer there.
+REPLACED = {f"{PACKAGE}engine.{name}" for name in ("skill_system", "specialization_system", "conflict_system")}
+REPLACED.add(f"{PACKAGE}engine.cultural_artifacts")
+
+
+class Outdated:
+    """Stands in for something that an older version saved and nothing uses any more."""
+
+
 class SaveError(Exception):
     """A save that cannot be written or read, with a reason to show people."""
 
@@ -111,6 +120,8 @@ def find_class(name: str) -> type:
         for part in class_name.split("."):
             found = getattr(found, part)
     except (ImportError, AttributeError):
+        if module_name in REPLACED:
+            return Outdated
         raise SaveError(f"The save uses {name}, which this version of SimuLife does not have") from None
     if not isinstance(found, type) or found.__module__ != module_name:
         raise SaveError(f"The save asks for {name}, which is not a class of SimuLife")
@@ -143,7 +154,8 @@ def unpack(table: List[Any], root: Any = None) -> Any:
         elif kind in ("tuple", "frozenset"):
             value = (tuple if kind == "tuple" else frozenset)(get(item) for item in entry[1])
         elif kind == "enum":
-            value = find_class(entry[1])[entry[2]]
+            kinds = find_class(entry[1])
+            value = None if kinds is Outdated else kinds[entry[2]]
         elif kind == "method":
             owner = get(entry[1])
             method = getattr(type(owner), entry[2], None)

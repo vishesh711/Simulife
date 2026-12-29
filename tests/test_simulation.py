@@ -15,7 +15,7 @@ def test_a_failing_system_is_recorded_and_does_not_stop_the_day(make_engine, mon
     def fail(*args):
         raise ValueError("broken")
 
-    monkeypatch.setattr(engine.skill_system, "process_daily_skill_activities", fail)
+    monkeypatch.setattr(engine.skill_system, "learn_from_work", fail)
     engine.run_day(verbose=False)
     assert engine.system_errors == {"skill system": 1}
     assert engine.world.current_day == 1

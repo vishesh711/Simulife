@@ -364,7 +364,14 @@ class CrisisResponseSystem:
         # Analyze current conditions for crisis indicators
         crisis_indicators = self._analyze_crisis_indicators(agents, institutions, world_events, world_state)
         
+        has_government = any("government" in getattr(institution, "institution_type", "")
+                             for institution in institutions.values())
+        ongoing = {crisis.crisis_type.value for crisis in self.active_crises.values()}
+        
         for crisis_type, indicators in crisis_indicators.items():
+            # A village without a government is no crisis of government, and one crisis is not detected twice
+            if crisis_type in ongoing or (crisis_type == "leadership_crisis" and not has_government):
+                continue
             threshold_config = self.crisis_detection_thresholds.get(crisis_type, {})
             
             # Check if indicators exceed thresholds
