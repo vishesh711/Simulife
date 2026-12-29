@@ -17,9 +17,7 @@ export interface SimulationState {
   births: number;
   deaths: number;
   phase: string;
-  nextPhase: string | null;
-  phaseProgress: number;
-  nextMilestones: string[];
+  phases: Phase[];
   isRunning: boolean;
   /** How many real seconds one day takes to watch */
   daySeconds: number;
@@ -54,6 +52,14 @@ export interface SimulationState {
   };
   /** Stories, songs and things people made */
   works: { day: number; kind: string; subject: string; creator: string; lost: boolean }[];
+}
+
+/** One part of the village's way, such as "Families", with what has to happen first */
+export interface Phase {
+  title: string;
+  /** The day it began, or null if it has not */
+  day: number | null;
+  steps: { title: string; day: number | null; news: string | null; waitsFor: string }[];
 }
 
 export interface Discovery {

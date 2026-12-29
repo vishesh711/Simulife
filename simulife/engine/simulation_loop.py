@@ -54,7 +54,7 @@ from .life_purpose_system import LifePurposeSystem
 from .family_bonds_system import DeepFamilyBondsSystem
 from .emotional_complexity_system import EmotionalComplexitySystem
 # Phase Detection System
-from .phase_detector import PhaseDetector
+from .phases import Phases
 
 RUN_SETTINGS = {"save_dir", "agent_config_paths", "tick_delay", "load_errors"}
 
@@ -129,7 +129,7 @@ class SimulationEngine:
         self.emotional_complexity_system = EmotionalComplexitySystem()
         
         # Initialize Phase Detection System
-        self.phase_detector = PhaseDetector()
+        self.phases = Phases()
         
         # Create save directory
         os.makedirs(save_dir, exist_ok=True)
@@ -742,48 +742,16 @@ class SimulationEngine:
             except Exception as e:
                 self._report_error("emergent phenomena", e)
 
-            # Step 12: Process Phase Detection and Civilization Progression
+            # Step 12: See how far the village has come
             try:
-                recent_events = []  # Collect all events from this day
-                recent_events.extend(world_events)
-                recent_events.extend(interactions)
-                recent_events.extend(cultural_events)
-                recent_events.extend(romance_events)
-                recent_events.extend(milestone_events)
-                
-                # Check for phase transition
-                phase_transition = self.phase_detector.check_transition(
-                    self.world, self.agents, recent_events)
-                
-                if phase_transition:
-                    # Execute phase transition
-                    self.phase_detector.transition_to_phase(
-                        phase_transition.to_phase, phase_transition)
-                    
+                begun = self.phases.look_back(self.world, self.agents, self.civilisation)
+                day_summary["phases"] = [phase.title for phase in begun]
+                for phase in begun:
+                    self._announce([], "phase", phase.news, 0.9)
                     if verbose:
-                        print(f"🌟 CIVILIZATION PHASE TRANSITION!")
-                        print(f"   From: {phase_transition.from_phase}")
-                        print(f"   To: {phase_transition.to_phase}")
-                        print(f"   Population: {phase_transition.population_at_transition} agents")
-                        print(f"   Confidence: {phase_transition.confidence:.1%}")
-                        if phase_transition.trigger_milestones:
-                            print(f"   Triggered by milestones: {[m.name for m in phase_transition.trigger_milestones]}")
-                
-                # Get current phase status for summary
-                phase_status = self.phase_detector.get_current_status(self.world, self.agents)
-                day_summary["phase_status"] = phase_status
-                
-                # Show milestone progress in verbose mode
-                if verbose:
-                    milestone_progress = self.phase_detector.get_milestone_progress()
-                    if milestone_progress:
-                        print(f"   📊 Phase Progress ({phase_status['current_phase']}):")
-                        print(f"      Next Phase: {milestone_progress.get('target_phase', 'Unknown')}")
-                        print(f"      Progress: {milestone_progress.get('progress_percentage', 0):.1f}%")
-                        if milestone_progress.get('recent_milestones'):
-                            print(f"      Recent Milestones: {', '.join(phase_status['recent_milestones'])}")
+                        print(f"   🌟 {phase.title}: {phase.news}")
             except Exception as e:
-                self._report_error("phase detection", e)
+                self._report_error("phases", e)
 
             # Step 13: Advance world state and agent aging
             try:
@@ -1218,7 +1186,11 @@ class SimulationEngine:
         # Systems that did not exist when the world was saved start anew.
         if "character_system" not in state:
             self.character_system = CharacterSystem()
+        if "phases" not in state:
+            self.phases = Phases()
         for name, saved in state.items():
+            if isinstance(saved, savegame.Outdated):
+                continue
             current = vars(self).get(name)
             # A newer version may have given a system something the save does not know about.
             if type(saved) is type(current) and hasattr(saved, "__dict__"):

@@ -51,8 +51,8 @@ from .life_purpose_system import LifePurposeSystem, PurposeCategory, PurposeStag
 from .family_bonds_system import DeepFamilyBondsSystem, FamilyRole, BondType, TraditionType, FamilyBond, FamilyTradition, WisdomTransmission
 from .emotional_complexity_system import EmotionalComplexitySystem, EmotionType, ComplexEmotionType, EmotionalState, EmotionalGrowthEvent, EmpathyEvent
 
-# Phase Detection and Civilization Progression System
-from .phase_detector import PhaseDetector, Milestone, PhaseState, PhaseTransition, CivilizationMetrics, MilestoneTracker
+# How far the village has come
+from .phases import Phase, Phases
 
 __all__ = [
     'SimulationEngine',
@@ -212,11 +212,7 @@ __all__ = [
     'EmotionalState',
     'EmotionalGrowthEvent',
     'EmpathyEvent',
-    # Phase Detection Systems
-    'PhaseDetector',
-    'Milestone',
-    'PhaseState',
-    'PhaseTransition',
-    'CivilizationMetrics',
-    'MilestoneTracker'
-] 
+    # How far the village has come
+    'Phase',
+    'Phases'
+]

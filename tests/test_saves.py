@@ -47,7 +47,7 @@ def test_what_used_to_be_lost_comes_back(make_engine):
     assert other.load_simulation("camp")
 
     assert engine.group_dynamics_system.groups.keys() == other.group_dynamics_system.groups.keys()
-    assert other.phase_detector.current_phase == engine.phase_detector.current_phase
+    assert other.phases.describe() == engine.phases.describe()
     assert other.family_manager.pregnancy_manager.pregnancies == {kara.name: {"due": 200}}
     assert len(other.love_romance_system.married_couples(other.agents)) == 1
     assert [m.content for m in other.agents[0].memory.memories] == [m.content for m in engine.agents[0].memory.memories]

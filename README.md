@@ -99,6 +99,13 @@ Dates are what archaeologists currently think. Some early ones, such as the firs
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 
+### From travellers to a people
+
+The village moves through six phases: a band of travellers, makers, couples, families, one people, neighbours. A phase
+begins when its steps have really happened, such as the first wedding, the first hut or a child born here turning one.
+The Chronicle shows the days they happened and what comes next. The last phase needs a second village, which does not
+exist yet.
+
 ### Life leaves its marks
 
 - **Learning**: people get better at the work they do, faster next to somebody who knows it well. Whoever keeps doing

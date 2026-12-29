@@ -10,6 +10,7 @@ interface Props {
 /** What has happened to the village so far. */
 export const Chronicle = ({ state, events, onClose }: Props) => {
   const { age, discoveries } = state.civilisation;
+  const next = state.phases.find((phase) => phase.day === null);
   const failures = Object.entries(state.systemErrors);
   return (
     <aside className="panel chronicle" aria-label="Chronicle">
@@ -37,6 +38,35 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
           server log has details.
         </p>
       )}
+
+      <section>
+        <h3>How far they have come</h3>
+        <ul className="entries">
+          {state.phases
+            .filter((phase) => phase.day !== null)
+            .map((phase) => (
+              <li key={phase.title}>
+                <span className="quiet">Day {phase.day}</span>
+                <strong>{phase.title}</strong>
+              </li>
+            ))}
+          {next && (
+            <li>
+              <span className="quiet">Next</span>
+              <span>
+                <strong>{next.title}</strong>
+                {next.steps.map((step) => (
+                  <span key={step.title} className={step.day === null ? 'step' : 'step done'}>
+                    {step.title}
+                    {step.day !== null && `: day ${step.day}`}
+                    {step.day === null && step.waitsFor && ` (${step.waitsFor.toLowerCase()})`}
+                  </span>
+                ))}
+              </span>
+            </li>
+          )}
+        </ul>
+      </section>
 
       <section>
         <h3>What they have found out</h3>

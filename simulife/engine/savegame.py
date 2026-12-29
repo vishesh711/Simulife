@@ -36,8 +36,16 @@ PACKAGE = __name__.split(".")[0] + "."
 
 
 # Parts of these modules were replaced. Older worlds may still hold what is no longer there.
-REPLACED = {f"{PACKAGE}engine.{name}" for name in ("skill_system", "specialization_system", "conflict_system")}
-REPLACED.add(f"{PACKAGE}engine.cultural_artifacts")
+REPLACED = {
+    f"{PACKAGE}engine.{name}"
+    for name in (
+        "skill_system",
+        "specialization_system",
+        "conflict_system",
+        "cultural_artifacts",
+        "phase_detector",
+    )
+}
 
 
 class Outdated:
@@ -159,9 +167,12 @@ def unpack(table: List[Any], root: Any = None) -> Any:
         elif kind == "method":
             owner = get(entry[1])
             method = getattr(type(owner), entry[2], None)
-            if not type(owner).__module__.startswith(PACKAGE) or method is None:
+            if isinstance(owner, Outdated):
+                value = None
+            elif not type(owner).__module__.startswith(PACKAGE) or method is None:
                 raise SaveError(f"The save uses an unknown method: {entry[2]}")
-            value = MethodType(method, owner)
+            else:
+                value = MethodType(method, owner)
         elif kind == "object":
             owner_class = find_class(entry[1])
             value = owner_class.__new__(owner_class)

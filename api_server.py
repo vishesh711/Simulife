@@ -224,13 +224,11 @@ def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
             if event.day < engine.world.current_day and AFTERMATH not in event.description
         ],
         "wellbeing": describe_wellbeing(engine, living),
-        "milestones": describe_milestones(engine),
     }
 
 
 def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
     world = engine.world
-    progress = engine.phase_detector.get_milestone_progress()
     groups = engine.group_dynamics_system.groups.values()
     return {
         "day": world.current_day,
@@ -239,10 +237,8 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
         "population": len(living),
         "births": engine.stats["agent_births"],
         "deaths": len(engine.agents) - len(living),
-        "phase": engine.phase_detector.current_phase,
-        "nextPhase": progress.get("target_phase"),
-        "phaseProgress": round(progress.get("progress_percentage", 100)),
-        "nextMilestones": sorted(readable(name) for name in progress.get("remaining_milestones", [])),
+        "phase": engine.phases.current.title,
+        "phases": describe_phases(engine),
         "totalEvents": len(world.events),
         "worldStats": {
             "groups": len([g for g in groups if g.get("status") != "disbanded"]),
@@ -365,24 +361,12 @@ def describe_wellbeing(engine: SimulationEngine, living: List[Any]) -> Dict[str,
     }
 
 
-def describe_milestones(engine: SimulationEngine) -> List[Dict[str, Any]]:
-    """Every milestone the engine can detect, with the day it was reached if it was."""
-    tracker = engine.phase_detector.milestone_tracker
-    reached = {milestone.name: milestone for milestone in tracker.completed_milestones}
-    return [
-        {
-            "id": name,
-            "title": readable(name),
-            "phase": tracker._get_milestone_phase(name),
-            "description": reached[name].description if name in reached else None,
-            "achievedDay": reached[name].achieved_at if name in reached else None,
-        }
-        for name in tracker.milestone_detectors
-    ]
-
-
-def readable(name: str) -> str:
-    return name.replace("_", " ").capitalize()
+def describe_phases(engine: SimulationEngine) -> List[Dict[str, Any]]:
+    """Every phase of a village with its steps, and the day each was reached if it was."""
+    phases = engine.phases.describe()
+    for entry in [*phases, *(step for phase in phases for step in phase["steps"])]:
+        entry["day"] = None if entry["day"] is None else shown_day(entry["day"])
+    return phases
 
 
 runner = SimulationRunner()
@@ -453,7 +437,7 @@ async def get_wellbeing():
 
 @app.get("/api/milestones")
 async def get_milestones():
-    return {"milestones": runner.require_snapshot()["milestones"]}
+    return {"phases": runner.require_snapshot()["simulation"]["phases"]}
 
 
 @app.post("/api/control/{action}")

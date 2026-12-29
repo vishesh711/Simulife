@@ -421,3 +421,16 @@
     opacity: 0;
   }
 }
+.step {
+  display: block;
+  opacity: 0.7;
+}
+.step::before {
+  content: '○ ';
+}
+.step.done {
+  opacity: 1;
+}
+.step.done::before {
+  content: '● ';
+}

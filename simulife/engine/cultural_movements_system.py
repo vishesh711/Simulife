@@ -528,13 +528,20 @@ class CulturalMovementsSystem:
     def _create_cultural_movement(self, trigger_name: str, trigger_config: Dict[str, Any],
                                 agents: List[Any], current_day: int) -> Optional[CulturalMovement]:
         """Create a new cultural movement."""
+        # A small village has room for one movement of each kind
+        living = {agent.name for agent in agents if agent.is_alive}
+        taken = {movement.movement_type for movement in self.movements.values() if living & set(movement.believers)}
+        free = [kind for kind in trigger_config["movement_types"] if kind not in taken]
+        if not free:
+            return None
+        
         # Find suitable founders
         founders = self._identify_movement_founders(trigger_name, agents)
         if not founders:
             return None
         
         # Choose movement type
-        movement_type = random.choice(trigger_config["movement_types"])
+        movement_type = random.choice(free)
         
         # Generate movement characteristics
         movement_id = f"movement_{movement_type.value}_{current_day}"
@@ -1388,11 +1395,17 @@ class CulturalMovementsSystem:
         movement_pairs = []
         movement_list = list(self.movements.values())
         disputing = {tuple(conflict.conflicting_movements) for conflict in self.cultural_conflicts.values()}
+        lately = {
+            frozenset((movement.name, dispute["opponent"]))
+            for movement in movement_list
+            for dispute in movement.conflicts
+            if current_day - dispute["started"] < 360
+        }
         
         for i, movement1 in enumerate(movement_list):
             for movement2 in movement_list[i+1:]:
-                if (movement1.id, movement2.id) in disputing:
-                    continue  # They settle one dispute before starting the next
+                if (movement1.id, movement2.id) in disputing or {movement1.name, movement2.name} in lately:
+                    continue  # They settle one dispute, and it stays settled for a while
                 conflict_probability = self._calculate_conflict_probability(movement1, movement2)
                 
                 if conflict_probability > 0.3 and random.random() < conflict_probability * 0.1:
@@ -1513,21 +1526,9 @@ class CulturalMovementsSystem:
         
         if random.random() < escalation_chance:
             conflict.intensity = min(1.0, conflict.intensity + random.uniform(0.1, 0.3))
-            events.append({
-                "type": "conflict_escalation",
-                "conflict_id": conflict.id,
-                "new_intensity": conflict.intensity,
-                "day": current_day
-            })
         
         elif random.random() < deescalation_chance:
             conflict.intensity = max(0.1, conflict.intensity - random.uniform(0.1, 0.2))
-            events.append({
-                "type": "conflict_deescalation",
-                "conflict_id": conflict.id,
-                "new_intensity": conflict.intensity,
-                "day": current_day
-            })
         
         # Check for resolution
         if conflict.intensity < 0.2 or random.random() < 0.02:  # 2% chance of resolution

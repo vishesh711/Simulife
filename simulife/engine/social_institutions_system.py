@@ -11,6 +11,8 @@ from dataclasses import dataclass, asdict
 from enum import Enum
 from collections import defaultdict
 
+from .daily_life import CLOSE, relationship_word
+
 
 class InstitutionType(Enum):
     """Types of emergent social institutions."""
@@ -318,10 +320,16 @@ class SocialInstitutionsSystem:
         community_analysis = self._analyze_community_state(agents, groups, world_state)
         
         # Check for different crisis types
+        ongoing = {crisis.crisis_type: crisis for crisis in self.active_crises}
+        self.active_crises = list(ongoing.values())  # Older saves hold the same crisis many times
         for crisis_type, crisis_config in self.crisis_types.items():
             crisis_indicators = self._check_crisis_indicators(crisis_type, community_analysis, agents)
             
-            if crisis_indicators["severity"] > 0.6:  # Significant crisis
+            if crisis_type in ongoing:
+                if crisis_indicators["severity"] <= 0.5:
+                    self.active_crises.remove(ongoing[crisis_type])
+                    events.append({"type": "institutional_crisis_passed", "crisis_type": crisis_type, "day": current_day})
+            elif crisis_indicators["severity"] > 0.6:  # Significant crisis
                 # Create crisis object
                 crisis = InstitutionalCrisis(
                     crisis_type=crisis_type,
@@ -413,8 +421,8 @@ class SocialInstitutionsSystem:
         for agent in agents:
             if hasattr(agent, 'relationships'):
                 total_relationships += len(agent.relationships)
-                positive_relationships += len([r for r in agent.relationships.values() 
-                                             if r in ["friend", "family", "ally"]])
+                positive_relationships += len([r for r in agent.relationships.values()
+                                             if relationship_word(r) in CLOSE])
         
         if total_relationships > 0:
             analysis["social_cohesion"] = positive_relationships / total_relationships
@@ -464,12 +472,10 @@ class SocialInstitutionsSystem:
             indicators["severity"] = min(1.0, severity)
             
         elif crisis_type == "knowledge_loss":
-            # Low cultural complexity + elder deaths
-            severity = 1.0 - community_analysis["cultural_complexity"]
-            elder_deaths = len([a for a in agents if not a.is_alive and a.age > 60])
-            if elder_deaths > 0:
-                severity *= 1.2
-            indicators["severity"] = min(1.0, severity)
+            # Too few adults to teach the young
+            living = [a for a in agents if a.is_alive]
+            adults = len([a for a in living if a.age >= 18])
+            indicators["severity"] = min(1.0, (len(living) - adults) / max(1, 3 * adults))
         
         # Add affected population
         for agent in agents:
@@ -1129,7 +1135,7 @@ class SocialInstitutionsSystem:
             
             # Check if crisis has worsened
             crisis.time_pressure -= 1
-            if crisis.time_pressure <= 0:
+            if crisis.time_pressure == 0:  # It gets worse once, when time runs out
                 # Crisis escalates
                 crisis.severity = min(1.0, crisis.severity * 1.2)
                 events.append({
