@@ -114,10 +114,12 @@ def test_the_ill_rest_whatever_was_decided(engine):
 
 @pytest.mark.parametrize("folly", ["rest", "guard", "study"])
 def test_a_foolish_model_cannot_starve_the_village(engine, folly):
+    been_ill = set()
     for _ in range(100):
         live(engine, decisions=same_for_all(engine, morning=folly, afternoon=folly))
-        # Anyone can die of an accident, but hunger would make people weak for days before
-        assert min(agent.health for agent in engine.agents) > 0.5
+        been_ill |= set(engine.hardships.ills)
+        # Anyone can die of an accident or fall ill, but hunger would make people weak for days before
+        assert min(agent.health for agent in engine.agents if agent.name not in been_ill) > 0.5
         assert min(agent.personal_resources["food"] for agent in engine.agents if agent.is_alive) > 0.1
 
 

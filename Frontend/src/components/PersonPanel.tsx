@@ -82,6 +82,11 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
           Has a {DEPTHS[wound.depth]} {wound.kind} on the {wound.where} from {wound.by}, since day {wound.day}. {howItHeals(wound)}
         </p>
       ))}
+    {agent.illness && (
+      <p className="failure">
+        Has {agent.illness.text}{agent.illness.inBed && ' and has to lie down'}.
+      </p>
+    )}
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
     {agent.childWish && (

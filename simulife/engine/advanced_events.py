@@ -50,21 +50,6 @@ class AdvancedEventSystem:
         templates = {}
         
         # Natural Events
-        templates["great_storm"] = EventTemplate(
-            event_type=EventType.NATURAL,
-            name="Great Storm",
-            description_template="A powerful storm sweeps through {location}, affecting everyone",
-            conditions={"season": ["autumn", "winter"], "min_agents": 2},
-            effects={
-                "world_resources": {"water": +0.3, "shelter": -0.2},
-                "agent_emotions": {"emotion": "concerned", "intensity": 0.7},
-                "relationship_bonds": +0.1  # Shared hardship brings people together
-            },
-            follow_up_events=["community_rebuilding", "resource_scarcity"],
-            probability=0.08,
-            cooldown_days=90
-        )
-        
         templates["abundant_harvest"] = EventTemplate(
             event_type=EventType.NATURAL,
             name="Abundant Harvest",
@@ -140,37 +125,6 @@ class AdvancedEventSystem:
             follow_up_events=["settlement_formation", "resource_competition", "territorial_conflict"],
             probability=0.03,
             cooldown_days=200
-        )
-        
-        # Crisis Events
-        templates["resource_crisis"] = EventTemplate(
-            event_type=EventType.CRISIS,
-            name="Resource Scarcity",
-            description_template="Essential resources become scarce, testing the community",
-            conditions={"world_resources.food": "< 0.4", "population": "> 3"},
-            effects={
-                "world_resources": {"food": -0.2},
-                "community_stress": +0.5,
-                "cooperation_test": True
-            },
-            follow_up_events=["rationing_system", "resource_conflict", "innovation_drive"],
-            probability=0.1,
-            cooldown_days=150
-        )
-        
-        templates["disease_outbreak"] = EventTemplate(
-            event_type=EventType.CRISIS,
-            name="Disease Outbreak",
-            description_template="A mysterious illness spreads among the community",
-            conditions={"population": "> 4", "has_healers": False},
-            effects={
-                "health_crisis": True,
-                "agent_health": -0.3,
-                "isolation_behaviors": +0.4
-            },
-            follow_up_events=["healer_emergence", "quarantine_measures", "community_support"],
-            probability=0.02,
-            cooldown_days=300
         )
         
         # Cultural Events

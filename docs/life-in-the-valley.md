@@ -87,6 +87,34 @@ what the villages have made.
 
 ![Four villagers stand together in front of a pack of wolves](images/wolves.jpg)
 
+## Weather and trouble
+
+The sky changes by the hour, and people change with it.
+
+- **Rain and storms**: most people run for a dry place, bring their work under cover, mend things, tell stories or just
+  wait. Some carry on under a hide, and a few like the rain. The open fire goes out, so they eat under a roof. Without
+  one, somebody soon wants to build it.
+- **Snow, frost and cold**: they stay near the fire, clear paths and share furs. Being cold or wet for long makes people
+  ill.
+- **Heat and fog**: they rest in the shade or stand in the river. In fog they stay close, because hunters lose their way.
+
+Sometimes something worse comes over them: a flood, a drought, a great cold, a fever, hungry weeks, a storm that tears
+a home down, or a fire. How they handle it depends on who they are.
+
+- **They have to decide**: people sit down together and somebody suggests something. Others follow, argue, or do what
+  they think is right. Some help, some hide, some hold on to what they have, and some leave it to the spirits.
+- **It can fail**: a ditch fills up, a cure does nothing. Then they try something else. Nobody knows beforehand what
+  works, and it differs from world to world.
+- **It leaves something behind**: what worked is remembered and used next time. Who helped and who did not changes
+  what people think of each other. People who lose their home sleep at a neighbour's until it is built again.
+
+You can send weather or trouble yourself: open the cloud with the lightning, choose, and it comes tomorrow. Only what
+fits the season is offered. What they do about it is up to them. The chronicle tells how each one went.
+
+![Five villagers build a wall of earth against the rising river](images/flood.jpg)
+
+![Villagers throw water on a burning tent](images/fire.jpg)
+
 ## The animals around them
 
 Wolves, bears, lions, wild boars and snakes live around every village, move with the seasons and get hungry.

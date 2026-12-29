@@ -33,7 +33,11 @@ const SEASONS: Record<string, SeasonLook> = {
 
 const SNOWY = new Set(['snowy', 'icy']);
 
-export const seasonLook = (season: string, weather: string): SeasonLook => {
-  const base = SEASONS[season] ?? SEASONS.spring;
+const PARCHED = new THREE.Color('#d8b468');
+
+/** `dry` from 0 to 1 is how long it has not rained. */
+export const seasonLook = (season: string, weather: string, dry = 0): SeasonLook => {
+  const usual = SEASONS[season] ?? SEASONS.spring;
+  const base = { ...usual, grass: usual.grass.clone().lerp(PARCHED, 0.85 * dry), leaves: usual.leaves.clone().lerp(PARCHED, 0.35 * dry), flowers: usual.flowers && dry < 0.6 };
   return SNOWY.has(weather) ? { ...base, snow: 1 } : base;
 };

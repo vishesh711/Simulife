@@ -25,6 +25,7 @@ from .civilisation import Civilisation
 from .decision_maker import DAYS_BETWEEN_AIMS, Plan, plan_day
 from .dialogue_writer import WrittenTalk, write_day
 from .settlements import Settlements
+from .skies import sky_of
 from .troubles import in_first_person
 
 FAMILY = {"family", "sister", "brother", "mother", "father", "son", "daughter", "parent", "child", "sibling"}
@@ -36,6 +37,8 @@ MIDDAY_TALK = (11.75, 13.75)
 SECOND_WORK = (14.25, 16.75)
 AFTERNOON_TALK = (17.0, 18.75)
 CAMPFIRE = (19.25, 21.75)
+EVENINGS = ("campfire", "roof", "awning")  # where people eat, depending on the weather
+UNDER_AN_AWNING = 7  # how many have room under one
 
 TALKING_AGE = 4
 
@@ -192,6 +195,8 @@ class Activity:
     village: int = 0  # where it happens, or where a walk ends
     came_from: Optional[int] = None  # the village a walk began in
     whom: Optional[str] = None  # who is looked after
+    cover: str = ""  # "hide" over the head, or "roof" for those who are out of the weather
+    act: str = ""  # what it looks like, if that does not follow from the kind of work
 
 
 @dataclass
@@ -271,6 +276,7 @@ class Circumstances:
     village: str = ""  # its name, once there is more than one
     neighbours: List[str] = field(default_factory=list)  # what they know about the other villages
     dangers: List[str] = field(default_factory=list)  # what they know about the animals around them
+    troubles: List[Any] = field(default_factory=list)  # what has come over the village, see hardships.py
     encounters: List[Any] = field(default_factory=list)  # with animals, today, see wild_animals.py
 
     def quarrel_of(self, *people: str) -> Optional[Any]:
@@ -282,6 +288,7 @@ class Circumstances:
 
 class DailyLife:
     wild: Optional[Any] = None  # the animals around, see wild_animals.py
+    hardships: Optional[Any] = None  # the weather and what else comes over people, see hardships.py
 
     def __init__(
         self,
@@ -294,6 +301,7 @@ class DailyLife:
         self.neighbours = neighbours
         self.village = 0
         self.today, self.season = 0, "spring"
+        self.done: Dict[str, str] = {}  # what kept people from their work today, fits after "I"
         self.discoveries: List[Dict[str, Any]] = []  # what people found out on the last day, and in which village
         self.activities: List[Activity] = []
         self.conversations: List[Conversation] = []
@@ -364,6 +372,7 @@ class DailyLife:
         """The day of everyone who is in one village. Returns whether the model can still be reached."""
         worked: Dict[str, str] = {}
         self.circumstances.encounters = []
+        self.done = {}
         self._work(world, people, FIRST_WORK, worked, journeys)
         self._beware(world, people, FIRST_WORK)
         self._meet(world, people, MIDDAY_TALK, worked)
@@ -420,7 +429,7 @@ class DailyLife:
     def _forced(self, people: List[Any], morning: bool, stock: Dict[str, float]) -> Dict[str, Tuple[str, ...]]:
         """What wounds, and those who have them, leave no choice about: {name: (kind, "does", "did", for whom)}."""
         if self.wild is None:
-            return {}
+            return self._ill_and_nurses(people, {}, stock)
         forced = {}
         if min(stock["food"], stock["water"]) >= 0.25:
             for name, (hurt, how) in self.wild.care(people, self.today).items():
@@ -438,7 +447,38 @@ class DailyLife:
             if wound:
                 lies = f"with a {wound.kind} on the {wound.where}"
                 forced[agent.name] = ("rest", f"lies at home {lies}", f"lay at home {lies}")
+        return self._ill_and_nurses(people, forced, stock)
+
+    def _ill_and_nurses(
+        self, people: List[Any], forced: Dict[str, Tuple[str, ...]], stock: Dict[str, float]
+    ) -> Dict[str, Tuple[str, ...]]:
+        if self.hardships is None:
+            return forced
+        if min(stock["food"], stock["water"]) >= 0.2:
+            for name, (ill, does, did) in self.hardships.care(people, forced).items():
+                forced[name] = ("care", does, did, ill)
+        for agent in people:
+            ill = self.hardships.in_bed(agent.name)
+            if ill and forced.get(agent.name, ("",))[0] != "rest":
+                forced[agent.name] = ("rest", f"lies at home with {ill.text}", f"lay at home with {ill.text}")
         return forced
+
+    def _troubled(self, agent: Any, hours: Tuple[float, float], worked: Dict[str, str]) -> Optional[float]:
+        """What trouble demands of somebody in these hours, and from when on. None if it demands nothing."""
+        job = self.hardships and self.hardships.job_of(agent.name, hours)
+        if not job:
+            return None
+        start = max(hours[0], job.hours[0])
+        agent.location = job.place
+        agent.energy = max(0.0, agent.energy - 0.12)
+        agent.last_action = f"{agent.name} {job.does}"
+        agent.action_history = (agent.action_history + [agent.last_action])[-50:]
+        agent.memory.store_memory(f"I {job.did}", importance=0.5, emotion=agent.emotion, memory_type="experience")
+        self._did(agent, "crisis", job.place, (start, hours[1]), agent.last_action, act=job.act)
+        self.done[agent.name] = job.did
+        if start <= hours[0]:
+            worked[agent.name] = "rest"
+        return start
 
     def _work(
         self,
@@ -461,6 +501,11 @@ class DailyLife:
                 self._walk(agent, journeys[agent.name], hours, worked)
                 continue
             must = forced.get(agent.name)
+            until = hours[1]
+            if not must or must[0] == "hunt":
+                until = min(hours[1], start) if (start := self._troubled(agent, hours, worked)) is not None else hours[1]
+                if until <= hours[0]:
+                    continue
             kind = (
                 must[0]
                 if must
@@ -477,6 +522,16 @@ class DailyLife:
                 work = WORK[kind]
                 does = f"tries {way}" if whom == agent.name else f"helps {whom} with {way}"
                 did = f"tried {way}" if whom == agent.name else f"helped {whom} with {way}"
+            reaction = None
+            if self.hardships and not must:
+                reaction = self.hardships.react(
+                    agent, kind, (hours[0], until), stock, people, agent.name in decided, self.civilisation.warmth
+                )
+                if reaction.stays_in:
+                    self._wait_it_out(agent, reaction, worked)
+                    continue
+                if reaction.how:
+                    does, did = f"{does} {reaction.how}", f"{did} {reaction.how}".replace("their ", "my ")
             worked[agent.name] = kind
             busy[kind] += 1
             agent.location = work.location
@@ -490,6 +545,9 @@ class DailyLife:
             for resource, amount in work.effects.items():
                 if amount > 0:
                     amount *= (0.7 + 0.6 * skill) * (0.6 + 0.4 * agent.health) * self.civilisation.gain(kind)
+                    amount *= (until - hours[0]) / (hours[1] - hours[0])
+                    if reaction:
+                        amount *= reaction.gain * self.hardships.gain(kind, self.village)
                 if resource == "food":
                     amount *= SEASON_HARVEST.get(world.season, 1.0)
                 if resource == "medicine":
@@ -502,10 +560,34 @@ class DailyLife:
                     for person in people:
                         change_resource(person, resource, amount * 5 / max(5, len(people)))
 
-            if must and must[0] == "care":
+            if reaction:
+                for part in reaction.parts:
+                    if part.out:
+                        self._did(agent, kind, work.location, (part.start, part.end), f"{agent.name} {does}", cover=reaction.cover)
+                    else:
+                        self._shelter(agent, part)
+            elif must and must[0] == "care":
                 self._did(agent, "care", work.location, hours, f"{agent.name} {does}", whom=must[3])
             else:
                 self._did(agent, "lie" if must and must[0] == "rest" else kind, work.location, hours, f"{agent.name} {does}")
+
+    def _wait_it_out(self, agent: Any, reaction: Any, worked: Dict[str, str]) -> None:
+        """Somebody does not go out at all in this weather."""
+        worked[agent.name] = "rest"
+        does = reaction.parts[0].does
+        agent.location = "village_center"
+        agent.energy = min(1.0, agent.energy + 0.1)
+        agent.last_action = f"{agent.name} {does}"
+        agent.action_history = (agent.action_history + [agent.last_action])[-50:]
+        weather = reaction.parts[0].weather
+        self.done[agent.name] = {"rainy": "waited for the rain to stop", "stormy": "waited for the storm to pass", "hot": "stayed out of the sun", "foggy": "waited for the fog to lift", "windy": "stayed out of the wind"}.get(weather, "stayed near the fire")
+        agent.memory.store_memory(f"I {self.done[agent.name]}", 0.25, agent.emotion, memory_type="experience")
+        for part in reaction.parts:
+            self._shelter(agent, part)
+
+    def _shelter(self, agent: Any, part: Any) -> None:
+        place = "river" if part.act == "wade" else "village_center"
+        self._did(agent, "wait", place, (part.start, part.end), f"{agent.name} {part.does}", cover="roof", act=part.act)
 
     def _start_to_try(self, people: List[Any], stock: Dict[str, float]) -> Dict[str, Try]:
         """Who tries something out this afternoon. When people go hungry or thirsty, it has to wait."""
@@ -532,9 +614,11 @@ class DailyLife:
         conversation: Optional[str] = None,
         came_from: Optional[int] = None,
         whom: Optional[str] = None,
+        cover: str = "",
+        act: str = "",
     ) -> None:
         self.activities.append(
-            Activity(agent.name, kind, location, *hours, description, conversation, self.village, came_from, whom)
+            Activity(agent.name, kind, location, *hours, description, conversation, self.village, came_from, whom, cover, act)
         )
 
     def _walk(self, agent: Any, journey: Any, hours: Tuple[float, float], worked: Dict[str, str]) -> None:
@@ -678,6 +762,8 @@ class DailyLife:
         """A council, a lesson or whatever else people meet for today."""
         for gathering in self.circumstances.gatherings:
             present = [agent for agent in free if agent.name in gathering.participants]
+            if gathering.occasion == "crisis" and len(present) > 1:  # with whoever is there
+                gathering.participants = [name for name in gathering.participants if name in {agent.name for agent in present}]
             if gathering.evening or len(present) < len(gathering.participants):
                 continue
             for agent in present:
@@ -705,14 +791,28 @@ class DailyLife:
         agent.location = "village_center"
         agent.energy = min(1.0, agent.energy + 0.08)
         wound = self.wild and self.wild.in_bed(agent.name)
-        does = f"lies at home with a {wound.kind} on the {wound.where}" if wound else "takes a quiet break"
-        self._did(agent, "lie" if wound else "rest", "village_center", hours, f"{agent.name} {does}")
+        ill = self.hardships and self.hardships.in_bed(agent.name)
+        does = f"lies at home with a {wound.kind} on the {wound.where}" if wound else f"lies at home with {ill.text}" if ill else "takes a quiet break"
+        self._did(agent, "lie" if wound or ill else "rest", "village_center", hours, f"{agent.name} {does}", cover=self._cover(hours))
+
+    def _cover(self, hours: Tuple[float, float]) -> str:
+        return "roof" if self.hardships and self.hardships.seeks_cover(hours) else ""
 
     def _gather_at_fire(self, world: Any, people: List[Any], worked: Dict[str, str]) -> None:
         talkers = self._talkers(people, CAMPFIRE)
         if talkers:
             feast = next((gathering for gathering in self.circumstances.gatherings if gathering.evening), None)
-            self._talk(world, talkers, "campfire", CAMPFIRE, worked, feast)
+            place = self.hardships.evening_place(self.village) if self.hardships else "campfire"
+            if place == "awning" and len(talkers) > UNDER_AN_AWNING:
+                # Nobody has a roof for all of them. Everyone stays with those they are close to.
+                while talkers:
+                    host = talkers[0]
+                    size = math.ceil(len(talkers) / math.ceil(len(talkers) / UNDER_AN_AWNING))
+                    circle = sorted(talkers, key=lambda other: (other is not host, -self._drawn_to(host, other)))[:size]
+                    talkers = [agent for agent in talkers if agent not in circle]
+                    self._talk(world, circle, place, CAMPFIRE, worked)
+                return
+            self._talk(world, talkers, place, CAMPFIRE, worked, feast)
 
     def _talkers(self, people: List[Any], hours: Tuple[float, float]) -> List[Any]:
         """Those old enough to talk. The smallest ones rest at home meanwhile."""
@@ -724,6 +824,9 @@ class DailyLife:
 
     def _lies_down(self, agent: Any, hours: Tuple[float, float]) -> bool:
         """Those with deep wounds are only carried to the fire once the worst is over."""
+        ill = self.hardships and self.hardships.in_bed(agent.name)
+        if ill:
+            return True
         wound = self.wild and self.wild.in_bed(agent.name)
         return bool(wound) and (hours != CAMPFIRE or wound.depth > 2 and wound.left > 0.8)
 
@@ -736,7 +839,7 @@ class DailyLife:
         worked: Dict[str, str],
         gathering: Optional[Gathering] = None,
     ) -> None:
-        group = location == "campfire"
+        group = location in EVENINGS
         names = [agent.name for agent in people]
         relation = "" if len(people) < 2 else relationship(people[0], people[1])
         tone = "warm" if group or gathering or relation in CLOSE else "hostile" if relation in HOSTILE else "neutral"
@@ -754,6 +857,7 @@ class DailyLife:
             writer = Dialogue(
                 world, people, worked, tone, self.civilisation, quarrel and quarrel.reason, news, self.circumstances, self.tried
             )
+            writer.done, writer.weather = self.done, self.hardships.at(hours[0]) if self.hardships else world.weather
             topic, lines = writer.campfire() if group else writer.asking(asking) if asking else writer.pair()
         talk = Conversation(
             f"day{world.current_day}-talk{len(self.conversations) + 1}",
@@ -769,7 +873,7 @@ class DailyLife:
         self.conversations.append(talk)
         for agent in people:
             agent.location = "village_center" if group else location
-            self._did(agent, "talk", location, hours, "", talk.id)
+            self._did(agent, "talk", location, hours, "", talk.id, cover=self._cover(hours))
 
     # What a language model adds
 
@@ -860,18 +964,20 @@ class DailyLife:
         by_name = {agent.name: agent for agent in people}
         plans = {(activity.agent, activity.conversation): activity for activity in self.activities}
         for talk in self._talks_here:
-            group = talk.location == "campfire" or len(talk.participants) > 2
+            supper = talk.location in EVENINGS
+            by_the_fire = {"campfire": "by the fire", "roof": "under the big roof"}.get(talk.location, "under the awning while it rains")
+            group = supper or len(talk.participants) > 2
             told = written.get(talk.id)
             for name in talk.participants:
                 others = [other for other in talk.participants if other != name]
                 plans[name, talk.id].description = (
-                    f"{name} eats and talks by the fire"
-                    if talk.location == "campfire"
+                    f"{name} eats and talks {by_the_fire}"
+                    if supper
                     else f"{name} talks with {listed(others) if len(others) < 4 else 'the others'} about {talk.topic}"
                 )
                 if not others:
                     continue
-                company = "everyone by the fire" if talk.location == "campfire" else listed(others)
+                company = f"everyone {by_the_fire}" if supper else listed(others)
                 manner = {"warm": "good", "hostile": "tense", "neutral": "polite"}[talk.tone]
                 memory = f"I had a {manner} conversation with {company} about {talk.topic}"
                 if told and name in told.remember:
@@ -929,6 +1035,8 @@ class Dialogue:
     ):
         self.circumstances = circumstances or Circumstances()
         self.tried = tried or {}  # what they have tried out today
+        self.done: Dict[str, str] = {}  # what kept them from their work, fits after "I"
+        self.weather = world.weather
         self.news = news  # the latest thing people here have heard
         self.civilisation = civilisation or Civilisation()
         self.world, self.people, self.worked, self.tone = world, people, worked, tone
@@ -943,7 +1051,9 @@ class Dialogue:
     def pair(self) -> Tuple[str, List[Dict[str, str]]]:
         a, b = self.people
         self._greet(a, b)
-        topics = [self._goal, self._work, self._weather]
+        topics = [self._goal, self._work, self._weather] + [self._weather] * 2 * bool(sky_of(self.weather).rough > 0.4)
+        if self.circumstances.troubles:
+            topics += [self._trouble] * 5
         if self._encounter_of(a, b):
             topics = [self._beast] * 12
         if self.quarrel:
@@ -972,9 +1082,11 @@ class Dialogue:
         host, second, *others = order
         self.say(
             host,
-            "Come, sit. The food is hot.",
-            "Move closer, there is room for everyone.",
-            "Another day done. Sit down, eat.",
+            *(
+                ["Come closer, there is still a dry place here.", "Listen to that rain. Pass me the bowl.", "Shake yourself outside, not over the food."]
+                if self.weather in ("rainy", "stormy")
+                else ["Come, sit. The food is hot.", "Move closer, there is room for everyone.", "Another day done. Sit down, eat."]
+            ),
         )
         self.say(
             second,
@@ -986,10 +1098,14 @@ class Dialogue:
             self.say(host, f"{trier.name}, what were you doing out there today?", f"And you, {trier.name}? I saw you with your sleeves rolled up.")
             self.say(trier, f"I tried {self.tried[trier.name].way}. Do not ask.", f"I tried {self.tried[trier.name].way}. We will see.")
         event = self._latest_event()
+        trouble = next(iter(self.circumstances.troubles), None)
         met = max(self.circumstances.encounters, key=lambda one: one.ending in ("hurt", "killed"), default=None)
         if met:
             topic = f"{met.name or met.text}"
             self._tell_of(met, host)
+        elif trouble:
+            topic = trouble.title
+            self.say(host, *trouble.said)
         elif event:
             topic = "recent events"
             self.say(host, f"Have you all heard? {event}")
@@ -1001,9 +1117,10 @@ class Dialogue:
             self.say(host, f"One day I will {infinitive(host)}. You will all see.")
         for agent in others:
             there = met and met.of(agent.name)
-            self.say(agent, *(TELLING[there["did"]] if there and agent is not host else self._opinion(agent, topic)))
+            answers = trouble.answers if trouble and not met and random.random() < 0.5 else self._opinion(agent, topic)
+            self.say(agent, *(TELLING[there["did"]] if there and agent is not host else answers))
         self.say(second, *self._opinion(second, topic))
-        self.say(host, "Sleep well, all of you.", "Let the fire burn low. Good night.", "Rest now. Tomorrow is early.")
+        self.say(host, "Sleep well, all of you.", *(["Let the fire burn low. Good night."] if self.weather not in ("rainy", "stormy") else ["Maybe it is dry tomorrow. Good night."]), "Rest now. Tomorrow is early.")
         return topic, self.lines
 
     def _greet(self, a: Any, b: Any) -> None:
@@ -1103,6 +1220,8 @@ class Dialogue:
         return "the day's work"
 
     def _did(self, agent: Any) -> str:
+        if agent.name in self.done:
+            return self.done[agent.name]
         kind = self.worked[agent.name]
         return self.civilisation.manner(kind, WORK[kind].does, WORK[kind].did)[1]
 
@@ -1166,12 +1285,17 @@ class Dialogue:
         return self.quarrel
 
     def _weather(self, a: Any, b: Any) -> str:
+        sky = sky_of(self.weather)
+        if sky.remarks:
+            self.say(a, *sky.remarks)
+            self.say(b, *sky.answers)
+            return {"rainy": "the rain", "stormy": "the storm", "snowy": "the snow", "icy": "the ice", "cold": "the cold", "windy": "the wind", "hot": "the heat", "foggy": "the fog"}[self.weather]
         remark = {
             "winter": "The cold gets into everything these days.",
             "spring": "Everything is turning green again.",
             "summer": "These long warm evenings, I could live in them.",
         }.get(self.world.season, "The leaves are falling. Winter is not far.")
-        self.say(a, f"{remark} And now this {self.world.weather} weather.")
+        self.say(a, remark)
         self.say(
             b,
             "We should store more wood, to be safe.",
@@ -1179,6 +1303,15 @@ class Dialogue:
             "I like it. It makes me feel small, in a good way.",
         )
         return "the weather"
+
+    def _trouble(self, a: Any, b: Any) -> str:
+        """Something has come over all of them, and they talk about it wherever they meet."""
+        trouble = random.choice(self.circumstances.troubles)
+        self.say(a, *trouble.said)
+        self.say(b, *trouble.answers)
+        self.say(a, *(["Look at us. We are still here."] if trouble.handled else [line for line in trouble.said] + ["What if nothing helps?"]))
+        self.say(b, *self._opinion(b, "recent events"))
+        return trouble.title
 
     def _health(self, a: Any, b: Any) -> str:
         weak, other = (a, b) if a.health < b.health else (b, a)

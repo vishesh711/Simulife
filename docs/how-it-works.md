@@ -16,12 +16,13 @@ the server is not running, the page says so.
 
 ## One day in the engine
 
-`SimulationEngine.run_day` in `simulife/engine/simulation_loop.py` runs the 28 systems, one after the other. A system
+`SimulationEngine.run_day` in `simulife/engine/simulation_loop.py` runs the 29 systems, one after the other. A system
 that fails is noted in `system_errors`, and the others carry on.
 
 | What | Files in `simulife/engine/` |
 | --- | --- |
 | The world, its weather and events | `world_state`, `environmental_system`, `advanced_events` |
+| What weather and trouble do to people, and what they do about it | `hardships`, `skies`, `ordeals` |
 | A day of work, meetings and talks | `daily_life`, `decision_maker`, `dialogue_writer` |
 | Food and trade | `resource_system`, `economic_emergence_system` |
 | Discoveries | `civilisation`, `technology_system` |
@@ -82,6 +83,7 @@ While no world is loaded, the data addresses answer `503` with the reason. With 
 | `GET /api/events?limit=20` | What has happened, newest first |
 | `GET /api/wellbeing`, `GET /api/milestones` | Health, couples and pregnancies; the phases reached |
 | `POST /api/control/start`, `pause` or `step` | Runs or stops the clock, or skips to the next day |
+| `POST /api/send/{what}` | Sends weather or trouble for tomorrow, such as `rain` or `flood`. `canSend` in `GET /api/simulation` lists what is possible now |
 | `POST /api/control/day-length/{seconds}` | How long a day takes to watch, from 20 to 900 seconds |
 | `GET /api/saves`, `POST /api/saves` | Lists the saves; saves this world under a name |
 | `POST /api/worlds/open`, `POST /api/worlds/new` | Opens a save; begins a new world |

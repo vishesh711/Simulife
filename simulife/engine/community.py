@@ -28,7 +28,7 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
     shared = {
         "tries": tries,
         "struggles": {name: engine.struggles.of(name) for name in engine._living()},
-        "minds": _together(engine.struggles.notes(engine), engine.wild_animals.notes(engine)),
+        "minds": _together(engine.struggles.notes(engine), engine.wild_animals.notes(engine), engine.hardships.notes(engine)),
         "beliefs": {name: [b.answer for b in engine.struggles.believed_by(name)] for name in engine._living()},
         "quarrels": list(engine.conflict_system.active_conflicts.values()),
         "turning_points": engine.character_system.at_turning_point(engine.agents, day),
@@ -49,10 +49,11 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
         circumstances[village.id] = Circumstances(
             **shared,
             stories=engine.cultural_artifact_system.told(by={agent.name for agent in people}),
-            gatherings=engine.institutions.gather(
-                village.id, homely, shared["quarrels"], _dead(engine, village.id), day
-            ),
-            dangers=engine.wild_animals.describe(village.id),
+            # What they have to decide right now comes before everything else.
+            gatherings=engine.hardships.gatherings(village.id, people, day)
+            or engine.institutions.gather(village.id, homely, shared["quarrels"], _dead(engine, village.id), day),
+            dangers=engine.hardships.describe(village.id) + engine.wild_animals.describe(village.id),
+            troubles=engine.hardships.troubles(village.id),
             customs=[
                 f"{one.title} ({', '.join(one.members)})" for one in engine.institutions.active(village.id) if one.members
             ],
@@ -104,6 +105,7 @@ def evening(engine: Any) -> Dict[str, List[Dict[str, Any]]]:
     day = engine.world.current_day
     summary = {
         "animal_events": _tell(engine, engine.wild_animals.evening(engine)),
+        "hardship_events": _tell(engine, engine.hardships.evening(engine)),
         "institutional_events": _keep_up(engine, day),
         "undertaking_events": _undertake(engine, day),
         "diplomacy_events": _be_neighbours(engine, day),

@@ -49,6 +49,50 @@ const Wild = ({ village }: { village: VillageState }) => {
   );
 };
 
+/** What came over a village, and what its people learned from it. */
+const Ordeals = ({ village, today }: { village: VillageState; today: number }) => (
+  <>
+    {village.known.length > 0 && <p>They have learned to help themselves:</p>}
+    <ul className="entries">
+      {village.known.map(({ kind, way, day, text, by }) => (
+        <li key={`${kind}${way}`}>
+          <span className="quiet">Day {day}</span>
+          <span>
+            {sentence(text)}
+            <span className="quiet">: {by}</span>
+          </span>
+        </li>
+      ))}
+      {village.roof && (
+        <li>
+          <span className="quiet">Day {village.roof.day}</span>
+          <span>
+            A big roof stands beside the fire, so that everybody can eat together in the rain
+            <span className="quiet">: {village.roof.by}</span>
+          </span>
+        </li>
+      )}
+    </ul>
+    {[...village.ordeals].reverse().map((ordeal) => (
+      <details key={ordeal.id} open={ordeal.over === null || undefined}>
+        <summary>
+          <strong>{sentence(ordeal.title)}</strong>, {ordeal.over === null ? `since day ${ordeal.began}` : ordeal.over === ordeal.began ? `day ${ordeal.began}` : `day ${ordeal.began} to ${ordeal.over}`}
+        </summary>
+        <ul className="entries">
+          {ordeal.story
+            .filter(({ day }) => day < today || ordeal.over !== null)
+            .map(({ day, text }) => (
+              <li key={`${day}${text}`}>
+                <span className="quiet">Day {day}</span>
+                <span>{text}</span>
+              </li>
+            ))}
+        </ul>
+      </details>
+    ))}
+  </>
+);
+
 /** What has happened to these people so far. */
 export const Chronicle = ({ state, events, onClose }: Props) => {
   const { villages } = state;
@@ -63,6 +107,7 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
   const wild = villages.filter(
     ({ abandoned, sign, animals, lessons, precautions, dogs, vow }) => !abandoned && (sign || vow || animals.some(({ name }) => name) || lessons.length + precautions.length + dogs.length)
   );
+  const troubled = villages.filter(({ abandoned, ordeals, known, roof }) => !abandoned && (roof || ordeals.length + known.length));
   const next = state.phases.find((phase) => phase.day === null);
   const failures = Object.entries(state.systemErrors);
   return (
@@ -177,6 +222,18 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
             <div key={village.id} className="struggle">
               {several && <p className="quiet">Around {placeOf(village.id)}</p>}
               <Wild village={village} />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {troubled.length > 0 && (
+        <section>
+          <h3>What came over them</h3>
+          {troubled.map((village) => (
+            <div key={village.id} className="struggle">
+              {several && <p className="quiet">{sentence(placeOf(village.id))}</p>}
+              <Ordeals village={village} today={state.day} />
             </div>
           ))}
         </section>

@@ -92,7 +92,7 @@ def describe_day(
     circumstances: Any = None,
 ) -> str:
     recent = recent_events(world, 3, circumstances)
-    parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
+    parts = [f"Day {world.current_day}. It is {world.season}."]
     if way_of_life:
         parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
@@ -106,7 +106,7 @@ def describe_day(
     by_name = {agent.name: agent for agent in people}
     sparks_today: List[str] = []
     for number, talk in enumerate(talks, 1):
-        place = "by the fire, over the evening meal" if talk.location == "campfire" else place_name(talk.location)
+        place = EVENING_PLACES.get(talk.location) or place_name(talk.location)
         parts.append(f"{number}. {clock(talk.start)}, {place}: {', '.join(talk.participants)}. Mood: {talk.tone}.")
         parts.append(f"   Spark: {spark(talk, activities, circumstances, sparks_today)}")
         if len(talk.participants) == 2:
@@ -116,6 +116,11 @@ def describe_day(
     return "\n".join(parts)
 
 
+EVENING_PLACES = {
+    "campfire": "by the fire, over the evening meal",
+    "roof": "under the big roof, while it rains outside",
+    "awning": "crowded together under an awning, while it rains outside",
+}
 AFTERMATH = "deals with the aftermath of"  # worlds saved by an older version are full of these
 
 

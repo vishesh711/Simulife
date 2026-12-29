@@ -50,6 +50,7 @@ MARKS = {
     "attacked": Mark(0.7, {"neuroticism": 0.05, "openness": -0.02}, ("cautious", "brave", "withdrawn", "suspicious", "protective")),
     "stood": Mark(0.45, {"neuroticism": -0.04, "extraversion": 0.02}, ("brave", "protective", "proud", "loyal")),
     "ran": Mark(0.35, {"neuroticism": 0.04}, ("withdrawn", "bitter", "cautious", "brave")),
+    "disaster": Mark(0.35, {"neuroticism": 0.02, "agreeableness": 0.01}, ("cautious", "practical", "protective", "bitter", "wise")),
     "hunger": Mark(0.05, {"neuroticism": 0.004}, ("cautious", "practical", "suspicious")),
     "illness": Mark(0.05, {"neuroticism": 0.003, "extraversion": -0.002}, ("cautious", "brave", "gentle")),
 }

@@ -57,6 +57,11 @@ export const CART: Point = { x: 12.6, z: 10.2 };
 export const LAW_STONE: Point = { x: 4.4, z: -7.6 };
 export const PEN = { x: 23, z: 29.5, width: 10, depth: 7 };
 
+/** Hides on poles near the fire, where people sit out the rain */
+export const AWNINGS: Spot[] = [facing(7.7, -0.4, 0, 0), facing(-13.2, 3.4, 0, 0), facing(-2.7, -9.4, 0, 0), facing(-6.8, 13.6, 0, 0)];
+/** A roof on tall posts, big enough for the whole village */
+export const ROOF = { x: -10.2, z: -2.7, width: 7.4, depth: 4.6 };
+
 /** Homes stand in a ring around the fire, leaving room for the paths out. */
 export const HUTS = [-26, 27, -56, 84, 146, -126].map((degrees, index) => {
   const angle = (degrees * Math.PI) / 180;
@@ -117,6 +122,9 @@ export const bareGround = (x: number, z: number) => {
     const path = 1 - smoothstep(0.4, 1.5, nearSegment(x, z, [hut, FIRE]) + ragged * 0.35);
     bare = Math.max(bare, 0.85 * path, 1 - smoothstep(0, 1.4, distance({ x, z }, hut) - hut.radius + ragged * 0.3));
   }
+  for (const spot of AWNINGS) bare = Math.max(bare, 0.8 * (1 - smoothstep(1.7, 2.6, distance({ x, z }, spot) + ragged * 0.3)));
+  const aside = Math.max(Math.abs(x - ROOF.x) - ROOF.width / 2, Math.abs(z - ROOF.z) - ROOF.depth / 2);
+  bare = Math.max(bare, 0.8 * (1 - smoothstep(-0.2, 0.8, aside + ragged * 0.3)));
   for (const spot of [BENCH, TABLE, WELL]) {
     bare = Math.max(bare, 0.8 * (1 - smoothstep(1, 2.6, distance({ x, z }, spot) + ragged * 0.4)));
   }
@@ -156,6 +164,69 @@ export const restingSeat = (person: number): Spot => {
 };
 
 const atBank = (z: number): Spot => ({ x: riverX(z) + SHORE, z, heading: -Math.PI / 2 });
+
+/** How high the water stands. `river` runs from -1, almost dry, to 1, far over its banks. */
+export const waterLevel = (river: number) => WATER_LEVEL + (river > 0 ? 0.85 : 1.1) * river;
+
+/** Moves a spot on the bank to where the water ends today. */
+export const atTheWater = (spot: Spot, river: number): Spot => {
+  if (Math.abs(river) < 0.05) return spot;
+  const middle = riverX(spot.z);
+  let x = middle + 3;
+  while (x < middle + 17 && heightAt(x, spot.z) < waterLevel(river) + 0.12) x += 0.25;
+  return { ...spot, x: x + 0.35 };
+};
+
+/** Somewhere along the bank, a little apart from the others there. */
+export const alongTheBank = (index: number): Spot => atBank(1.5 + (index % 2 ? 1 : -1) * Math.ceil(index / 2) * 1.9);
+/** Where people pile up earth against the river, from one end to the other */
+export const DYKE = { from: -15, to: 17, reach: SHORE + 2.3 };
+/** Behind the wall they are building */
+export const atTheDyke = (index: number): Spot => {
+  const spot = alongTheBank(index);
+  return { ...spot, x: riverX(spot.z) + DYKE.reach + 1.05 };
+};
+/** In the river up to the knees */
+export const inTheRiver = (index: number, river: number): Spot => {
+  const spot = atTheWater(alongTheBank(index), river);
+  return { ...spot, x: spot.x - 1.9 - 0.7 * (index % 3), heading: 0.9 + index * 1.7 };
+};
+
+/** Beside one of the homes, looking at it. */
+export const aroundHome = (home: number, index: number): Spot => {
+  const hut = HUTS[home];
+  const angle = hut.heading + (index % 2 ? 1 : -1) * (0.45 + 0.5 * Math.floor(index / 2));
+  const reach = hut.radius + 1.1 + 0.5 * (index % 3);
+  return facing(hut.x + Math.sin(angle) * reach, hut.z + Math.cos(angle) * reach, hut.x, hut.z);
+};
+
+const OPEN_GROUND: Point[] = [{ x: 4.4, z: 3.6 }, { x: -4.4, z: -1.6 }, { x: 5.2, z: -4.4 }, { x: -4.6, z: 5.6 }, { x: 1.2, z: 6.8 }, { x: 0.4, z: -6.4 }, { x: 11, z: 3.4 }, { x: -7.6, z: 0.9 }];
+/** Out in the open between the homes. */
+export const inTheOpen = (index: number): Spot => {
+  const { x, z } = OPEN_GROUND[index % OPEN_GROUND.length];
+  const row = Math.floor(index / OPEN_GROUND.length);
+  return { x: x + 1.1 * row, z: z + 0.8 * row, heading: index * 2.4 };
+};
+
+const SITTING_ROOM = 5;
+/** A dry place to sit, under the big roof if there is one, or else under one of the awnings. */
+export const underCover = (index: number, roof: boolean): Spot => {
+  if (roof && index < 24) {
+    const inner = index < 9;
+    const angle = ((inner ? index : index - 9) / (inner ? 9 : 15)) * 2 * Math.PI + 0.3;
+    const [wide, deep] = inner ? [1.7, 1.1] : [2.95, 1.75];
+    return facing(ROOF.x + Math.sin(angle) * wide, ROOF.z + Math.cos(angle) * deep, ROOF.x, ROOF.z);
+  }
+  const turn = roof ? index - 24 : index;
+  return underAwning(turn % AWNINGS.length, Math.floor(turn / AWNINGS.length), SITTING_ROOM);
+};
+/** One of `count` places in a circle under one of the awnings. */
+export const underAwning = (awning: number, index: number, count: number): Spot => {
+  const { x, z, heading } = AWNINGS[awning % AWNINGS.length];
+  const angle = heading + ((index + 0.5) / count) * 2 * Math.PI;
+  const reach = Math.max(0.75, count * 0.15) + 0.55 * Math.floor(index / count);
+  return facing(x + Math.sin(angle) * reach, z + Math.cos(angle) * reach, x, z);
+};
 
 /** The spots each kind of work is done at. People doing the same work take different ones. */
 export const WORK_SPOTS: Record<string, Spot[]> = {

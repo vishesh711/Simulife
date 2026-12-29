@@ -24,6 +24,7 @@ from simulife.engine import appearances, savegame
 from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
 from simulife.engine.dialogue_writer import AFTERMATH
+from simulife.engine.ordeals import SENDINGS
 from simulife.engine.simulation_loop import SimulationEngine
 from simulife.engine.troubles import DAILY
 
@@ -138,6 +139,25 @@ class SimulationRunner:
             self.is_running = False
         await self.notify()
 
+    async def send(self, wish: str) -> None:
+        """Somebody watching wants something to happen tomorrow. A tomorrow that is already worked out is lived anew."""
+        async with self._day_lock:
+            if self._next_day is not None:
+                await asyncio.wait([self._next_day])
+            allowed = {one["id"] for one in self.snapshot["simulation"]["canSend"]}
+            if wish not in allowed or wish in self.engine.hardships.sent:
+                raise HTTPException(status_code=409, detail="That cannot happen right now")
+
+            def prepare() -> Moment:
+                savegame.restore(self.engine, self.moment.saved)
+                self.engine.hardships.sent.append(wish)
+                return capture_moment(self.engine)
+
+            self.moment = await asyncio.to_thread(prepare)
+            self._next_day = None
+            await self._write(AUTOSAVE)
+        await self.notify()
+
     async def _write(self, name: str) -> Dict[str, Any]:
         about = {**self.moment.about, "dayProgress": self.day_progress}
         return await asyncio.to_thread(savegame.write, self.engine.save_dir, name, self.moment.saved, about)
@@ -234,7 +254,10 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
     return {
         "day": world.current_day,
         "season": world.season,
-        "weather": world.weather,
+        # The world has already moved on to the next morning. People still live the day before.
+        "weather": engine.hardships.weather if engine.hardships.sky else world.weather,
+        "canSend": engine.hardships.can_come(world.season),
+        "sent": [SENDINGS[wish][0] for wish in engine.hardships.sent],
         "population": len(living),
         "births": engine.stats["agent_births"],
         "deaths": len(engine.agents) - len(living),
@@ -326,6 +349,7 @@ def describe_villages(engine: SimulationEngine) -> List[Dict[str, Any]]:
                 ),
                 "neighbours": [describe_bond(engine, village.id, other) for other in others],
                 **engine.wild_animals.describe_village(village.id, shown_day),
+                **engine.hardships.describe_village(village.id, shown_day),
             }
         )
     return villages
@@ -373,6 +397,7 @@ def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
         "activities": [activity for activity in life["activities"] if activity["agent"] in names],
         "conversations": life["conversations"],
         "encounters": engine.wild_animals.to_dict(names),
+        **engine.hardships.describe_day(engine.world.current_day - 1),
     }
 
 
@@ -404,6 +429,7 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "childWish": engine.households.describe_wish(agent, engine) or None,
         "hut": engine.households.hut_of(agent, engine._living()),
         "calling": engine.specialization_system.title(agent.name) or None,
+        "illness": engine.hardships.describe_person(agent.name),
         "quarrels": [
             {"with": next(name for name in quarrel.people if name != agent.name), "over": quarrel.reason}
             for quarrel in engine.conflict_system.active_conflicts.values()
@@ -578,6 +604,16 @@ async def set_day_length(seconds: float):
     runner.day_seconds = max(MIN_DAY_SECONDS, min(MAX_DAY_SECONDS, seconds))
     await runner.notify()
     return {"daySeconds": runner.day_seconds}
+
+
+@app.post("/api/send/{wish}")
+async def send_trouble(wish: str):
+    """Let weather or trouble come over people tomorrow. What they make of it is up to them."""
+    if wish not in SENDINGS:
+        raise HTTPException(status_code=404, detail=f"Unknown: {wish}")
+    runner.require_snapshot()
+    await runner.send(wish)
+    return {"sent": runner.snapshot["simulation"]["sent"]}
 
 
 class SaveRequest(BaseModel):

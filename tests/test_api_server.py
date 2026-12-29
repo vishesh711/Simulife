@@ -121,7 +121,9 @@ def test_failed_day_pauses_and_can_be_tried_again(serve):
 
 def test_day_shows_what_the_engine_played_out(serve):
     client, runner = serve(api_server.create_engine)
-    assert client.get("/api/day").json() == {"day": 0, "activities": [], "conversations": [], "encounters": []}
+    before = client.get("/api/day").json()
+    assert before["day"] == 0
+    assert not any(before[what] for what in ("activities", "conversations", "encounters", "sky", "wrecks"))
     client.post("/api/control/step")
     day = client.get("/api/day").json()
     assert day["day"] == 1
@@ -129,6 +131,23 @@ def test_day_shows_what_the_engine_played_out(serve):
     assert {line["speaker"] for talk in day["conversations"] for line in talk["lines"]} <= {
         agent.name for agent in runner.engine.agents
     }
+
+
+def test_what_somebody_sends_comes_tomorrow(serve):
+    client, runner = serve(api_server.create_engine)
+    client.post("/api/control/step")
+    offered = {one["id"]: one["title"] for one in client.get("/api/simulation").json()["canSend"]}
+    assert client.post("/api/send/plague").status_code == 404
+    assert client.post("/api/send/snow").status_code == 409, "it does not snow in spring"
+    today = client.get("/api/day").json()
+    assert client.post("/api/send/flood").json() == {"sent": [offered["flood"]]}
+    assert client.post("/api/send/flood").status_code == 409, "it is already on its way"
+    assert client.get("/api/day").json() == today, "the day people live now stays as it is"
+    client.post("/api/control/step")
+    state = client.get("/api/simulation").json()
+    assert state["day"] == 2 and state["sent"] == []
+    assert [one["kind"] for one in state["villages"][0]["ordeals"]] == ["flood"]
+    assert client.get("/api/day").json()["river"] > 0.4
 
 
 def test_websocket_announces_new_days(serve):

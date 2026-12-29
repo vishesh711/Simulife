@@ -13,6 +13,9 @@ export interface SimulationState {
   day: number;
   season: string;
   weather: string;
+  /** What can come over people tomorrow, and what already will */
+  canSend: { id: string; title: string; text: string }[];
+  sent: string[];
   population: number;
   births: number;
   deaths: number;
@@ -117,6 +120,25 @@ export interface VillageState {
   dogs: { name: string; owner: string; day: number }[];
   /** Who swore to go after which animal, and with whom */
   vow: { by: string; name: string; with: string[] } | null;
+  /** The big roof under which everyone fits, once somebody built it */
+  roof: { by: string; day: number } | null;
+  /** What helps against which trouble, as far as they know */
+  known: { kind: string; way: string; by: string; day: number; text: string }[];
+  ordeals: Ordeal[];
+}
+
+/** A flood, a fever or another trouble that came over a village, and what people did about it */
+export interface Ordeal {
+  id: string;
+  kind: string;
+  title: string;
+  began: number;
+  over: number | null;
+  /** They found something that helps, but it is not over yet */
+  handled: boolean;
+  home: number | null;
+  built: number;
+  story: { day: number; text: string }[];
 }
 
 /** One part of the village's way, such as "Families", with what has to happen first */
@@ -185,6 +207,8 @@ export interface Agent {
   keepsUp: string[];
   memoriesCount: number;
   recentMemories: string[];
+  /** A fever or another illness, or null */
+  illness: { kind: string; text: string; inBed: boolean; left: number } | null;
 }
 
 export interface SimulationEvent {
@@ -249,6 +273,10 @@ export interface Activity {
   came_from: number | null;
   /** Who is being looked after, or null */
   whom: string | null;
+  /** "hide" over the head, or "roof" for those who are out of the weather */
+  cover: 'hide' | 'roof' | '';
+  /** What it looks like, if that does not follow from the kind */
+  act: string;
 }
 
 /** People and animals meeting, from the first twig that breaks to the end. */
@@ -295,6 +323,25 @@ export interface Day {
   activities: Activity[];
   conversations: Conversation[];
   encounters: Encounter[];
+  /** The weather hour by hour */
+  sky: { from: number; to: number; weather: string }[];
+  /** From -1, almost dry, to 1, far over its banks */
+  river: number;
+  /** How parched the land is, from 0 to 1 */
+  dry: number;
+  /** Homes that burned or were torn down. `at` is the hour, if it happens on this day; `built` how far they stand again. */
+  wrecks: Wreck[];
+}
+
+export interface Wreck {
+  village: number;
+  home: number;
+  kind: 'fire' | 'wreck';
+  at: number | null;
+  built: number;
+  who: string[];
+  /** Who took them in */
+  host: string | null;
 }
 
 export interface SavedWorld {
@@ -354,6 +401,15 @@ const post = <T>(endpoint: string, body?: unknown) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}),
   });
+
+/** Lets weather or trouble come over people tomorrow. */
+export const useSending = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (wish: string) => post(`/api/send/${wish}`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: [LIVE_QUERY_KEY] }),
+  });
+};
 
 /** Saving, opening and beginning worlds. */
 export const useWorldActions = () => {
