@@ -13,8 +13,8 @@ from simulife.agents.llm_integration import (
     create_llm_provider,
     default_llm_config,
 )
-from simulife.engine.daily_life import DailyLife
-from simulife.engine.dialogue_writer import recent_events
+from simulife.engine.daily_life import Conversation, DailyLife
+from simulife.engine.dialogue_writer import SPARKS, recent_events, spark
 
 
 @pytest.fixture
@@ -244,6 +244,14 @@ def test_every_talk_gets_a_spark(engine):
     for conversation, line in zip(engine.daily_life.conversations, sparks):
         if conversation.start < 14:  # at noon, both come from their morning's work
             assert all(f"Before this: {morning[name]}." in line for name in conversation.participants)
+
+
+def test_talks_of_one_day_start_differently():
+    talks = [Conversation("x", ["Kara", "Lara"], "river", 12, 13, "", "warm", []) for _ in SPARKS["warm"]]
+    used = []
+    for talk in talks:
+        spark(talk, [], None, used)
+    assert sorted(used) == sorted(SPARKS["warm"])
 
 
 def test_routine_notes_are_no_news(engine):

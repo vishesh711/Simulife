@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from './noise';
+import { sunlight } from './sunlight';
 import { NOISE_GLSL } from './terrain';
 
 const color = (hex: string) => new THREE.Color(hex);
@@ -35,6 +36,8 @@ export class Sky {
   readonly sunDirection = new THREE.Vector3(0, 1, 0);
   readonly horizon = new THREE.Color();
   readonly reflection = new THREE.Color();
+  /** What hangs in the air between the viewer and the land */
+  readonly air = { sunDirection: this.sunDirection, beams: new THREE.Color(), mist: 0, mistColor: new THREE.Color() };
   wind = 0.5;
   /** 1 at night, 0 by day */
   darkness = 0;
@@ -158,6 +161,15 @@ export class Sky {
     this.fog.color.copy(this.horizon);
     this.fog.density = lerp(0.0013, 0.0042, smoothstep(0.6, 1, this.clouds)) + 0.001 * (1 - day) * (1 - night);
     this.dome.position.copy(focus);
+
+    sunlight.uSunDirection.value.copy(from);
+    sunlight.uSunLight.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    // The lower the sun, the more air its light passes through.
+    const low = 1 - 0.65 * smoothstep(0.15, 0.7, elevation);
+    this.air.beams.copy(uniforms.uGlow.value).multiplyScalar(0.75 * low * daylight * (1 - smoothstep(0.35, 0.9, this.clouds)));
+    const morning = smoothstep(4.5, 6, clock) * (1 - smoothstep(7.5, 10, clock));
+    this.air.mist = (0.022 * morning + 0.003 * night) * (1 - smoothstep(0.6, 1.4, this.wind)) + 0.012 * smoothstep(0.85, 1, this.clouds);
+    this.air.mistColor.copy(this.horizon).lerp(uniforms.uGlow.value, 0.15 * daylight);
   }
 
   /** Takes the sky's own light for reflections on skin, water and metal. */
@@ -210,7 +222,7 @@ export class Precipitation extends THREE.Group {
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(points, 3));
     this.rain = new THREE.LineSegments(
       geometry(rainPoints).setAttribute('aEnd', new THREE.BufferAttribute(ends, 1)),
-      material(vertex(`p += uTime * vec3(uWind * 1.5, -13.0, 0.0); ${wrap} p += aEnd * vec3(-uWind * 0.04, 0.42, 0.0);`), 'gl_FragColor = vec4(uColor, 0.28);')
+      material(vertex(`p += uTime * vec3(uWind * 1.5, -13.0, 0.0); ${wrap} p += aEnd * vec3(-uWind * 0.04, 0.42, 0.0);`), 'gl_FragColor = vec4(uColor, 0.15);')
     );
     this.snow = new THREE.Points(
       geometry(snowPoints),

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import type { SimulationEvent, SimulationState } from '@/services/api';
+import type { SimulationEvent, SimulationState, VillageState } from '@/services/api';
 
 interface Props {
   state: SimulationState;
@@ -7,9 +7,27 @@ interface Props {
   onClose: () => void;
 }
 
-/** What has happened to the village so far. */
+const sentence = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+const howTheyGetOn = ({ name, visits, trades, promised, dispute }: VillageState['neighbours'][number]) => {
+  if (dispute) return `Argues with ${name} about ${dispute}.`;
+  if (promised) return `Promised ${name} to help each other whenever one runs short.`;
+  if (trades) return `Trades with ${name}.`;
+  return visits ? `People walk over to ${name} and back.` : `Nobody has walked over to ${name} yet.`;
+};
+
+/** What has happened to these people so far. */
 export const Chronicle = ({ state, events, onClose }: Props) => {
-  const { age, discoveries } = state.civilisation;
+  const { villages } = state;
+  const several = villages.length > 1;
+  const placeOf = (village: number) => (several ? villages[village].name : '');
+  // What was found out in one village and only shown to the others is told once.
+  const discoveries = villages
+    .flatMap(({ civilisation }) => civilisation.discoveries)
+    .filter((discovery, index, all) => all.findIndex((other) => other.id === discovery.id && other.by === discovery.by) === index)
+    .sort((a, b) => a.day - b.day);
+  const together = villages.flatMap((village) => village.institutions.map((one) => ({ ...one, village: village.id })));
+  const next = state.phases.find((phase) => phase.day === null);
   const failures = Object.entries(state.systemErrors);
   return (
     <aside className="panel chronicle" aria-label="Chronicle">
@@ -17,7 +35,7 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
         <div>
           <h2>Chronicle</h2>
           <p className="quiet">
-            {state.population} living, {state.births} born, {state.deaths} died. {age}.
+            {state.population} living, {state.births} born, {state.deaths} died. {state.civilisation.age}.
           </p>
         </div>
         <button className="icon-button" onClick={onClose} aria-label="Close the chronicle">
@@ -39,13 +57,108 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
       )}
 
       <section>
+        <h3>How far they have come</h3>
+        <ul className="entries">
+          {state.phases
+            .filter((phase) => phase.day !== null)
+            .map((phase) => (
+              <li key={phase.title}>
+                <span className="quiet">Day {phase.day}</span>
+                <strong>{phase.title}</strong>
+              </li>
+            ))}
+          {next && (
+            <li>
+              <span className="quiet">Next</span>
+              <span>
+                <strong>{next.title}</strong>
+                {next.steps.map((step) => (
+                  <span key={step.title} className={step.day === null ? 'step' : 'step done'}>
+                    {step.title}
+                    {step.day !== null && `: day ${step.day}`}
+                    {step.day === null && step.waitsFor && ` (${step.waitsFor.toLowerCase()})`}
+                  </span>
+                ))}
+              </span>
+            </li>
+          )}
+        </ul>
+      </section>
+
+      {several && (
+        <section>
+          <h3>Where they live</h3>
+          <ul className="entries">
+            {villages.map((village) => (
+              <li key={village.id}>
+                <span className="quiet">Day {village.founded}</span>
+                <span>
+                  <strong>{sentence(village.name)}</strong>
+                  {village.abandoned ? ', left behind' : `, ${village.population} people, ${village.civilisation.age}`}
+                  {village.founder && (
+                    <span className="quiet">
+                      <br />
+                      {village.founder} started it because {village.why}.
+                    </span>
+                  )}
+                  {village.neighbours
+                    .filter(({ name }) => villages.findIndex((other) => other.name === name) > village.id)
+                    .map((neighbour) => (
+                      <span key={neighbour.name}>
+                        <br />
+                        {howTheyGetOn(neighbour)}
+                      </span>
+                    ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {together.length > 0 && (
+        <section>
+          <h3>What they keep up together</h3>
+          <ul className="entries">
+            {together.map((one) => (
+              <li key={`${one.village}${one.kind}`}>
+                <span className="quiet">Day {one.since}</span>
+                <span>
+                  {sentence(one.title)}
+                  {several && ` in ${placeOf(one.village)}`}
+                  <span className="quiet">: {one.members.join(', ')}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {state.memorableDays.length > 0 && (
+        <section>
+          <h3>Days they remember</h3>
+          <ul className="entries">
+            {[...state.memorableDays].reverse().map((entry) => (
+              <li key={`${entry.day}${entry.village}${entry.news}`}>
+                <span className="quiet">Day {entry.day}</span>
+                <span>
+                  {entry.news}
+                  {several && <span className="quiet"> ({placeOf(entry.village)})</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
         <h3>What they have found out</h3>
         {discoveries.length === 0 && (
           <p className="quiet">They know fire, stone tools and tents of hide, as people did for most of our past.</p>
         )}
         <ul className="entries">
           {[...discoveries].reverse().map((discovery) => (
-            <li key={discovery.id}>
+            <li key={`${discovery.id}${discovery.by}`}>
               <span className="quiet">Day {discovery.day}</span>
               <span>
                 <strong>{discovery.title}</strong>
@@ -58,6 +171,26 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
           ))}
         </ul>
       </section>
+
+      {state.works.length > 0 && (
+        <section>
+          <h3>What they made</h3>
+          <ul className="entries">
+            {[...state.works].reverse().map((work) => (
+              <li key={`${work.day}${work.kind}${work.subject}`}>
+                <span className="quiet">Day {work.day}</span>
+                <span>
+                  A {work.kind} of {work.subject}
+                  <span className="quiet">
+                    , by {work.creator}
+                    {work.lost && '. Nobody remembers it any more'}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h3>Events</h3>

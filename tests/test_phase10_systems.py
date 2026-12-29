@@ -13,9 +13,7 @@ from simulife.engine import (
     DeepFamilyBondsSystem,
     EmotionalComplexitySystem,
     EmotionType,
-    LifePurposeSystem,
     LoveRomanceSystem,
-    PurposeCategory,
 )
 
 
@@ -75,64 +73,6 @@ class TestLoveRomanceSystem:
         agent1.age = 25
         agent2.age = 50
         assert system._age_compatible(agent1, agent2) == False
-
-
-class TestLifePurposeSystem:
-    """Test the Life Purpose & Meaning System"""
-
-    def test_system_initialization(self):
-        """Test that the purpose system initializes correctly"""
-        system = LifePurposeSystem()
-        assert system is not None
-        assert system.agent_purposes == {}
-        assert system.existential_moments == []
-        assert len(system.purpose_descriptions) == len(PurposeCategory)
-
-    def test_purpose_category_determination(self):
-        """Test purpose category assignment based on personality"""
-        system = LifePurposeSystem()
-
-        # Creative agent
-        agent = Mock()
-        agent.personality_scores = {"openness": 0.9, "conscientiousness": 0.6}
-        agent.traits = ["creative", "artistic"]
-
-        purpose = system._determine_purpose_category(agent)
-        assert purpose in PurposeCategory
-
-    def test_ready_for_purpose_discovery(self):
-        """Test readiness for purpose discovery"""
-        system = LifePurposeSystem()
-
-        # Too young
-        agent = Mock()
-        agent.age = 16
-        agent.memory = Mock()
-        agent.memory.get_recent_memories.return_value = [Mock() for _ in range(60)]
-        agent.advanced_skills = {"skill1": Mock(level=0.5), "skill2": Mock(level=0.4)}
-
-        assert system._is_ready_for_purpose_discovery(agent) == False
-
-        # Right age and experience
-        agent.age = 25
-        assert system._is_ready_for_purpose_discovery(agent) == True
-
-    def test_existential_moment_creation(self):
-        """Test creation of existential moments"""
-        system = LifePurposeSystem()
-
-        agent = Mock()
-        agent.name = "TestAgent"
-        agent.age = 30
-        agent.personality_scores = {"openness": 0.8, "neuroticism": 0.6}
-        agent.memory = Mock()
-        agent.memory.get_recent_memories.return_value = [Mock(content="test memory", emotion="sad")]
-
-        moment = system._create_existential_moment(agent, 100)
-        assert moment is not None
-        assert moment.agent_name == "TestAgent"
-        assert moment.day == 100
-        assert len(moment.questions_raised) > 0
 
 
 class TestDeepFamilyBondsSystem:
@@ -287,22 +227,19 @@ class TestSystemIntegration:
         from simulife.engine import (
             DeepFamilyBondsSystem,
             EmotionalComplexitySystem,
-            LifePurposeSystem,
             LoveRomanceSystem,
         )
 
         # Should not raise any exceptions
         romance = LoveRomanceSystem()
-        purpose = LifePurposeSystem()
         family = DeepFamilyBondsSystem()
         emotions = EmotionalComplexitySystem()
 
-        assert all([romance, purpose, family, emotions])
+        assert all([romance, family, emotions])
 
     def test_systems_process_daily_events(self):
         """Test that all systems can process daily events without errors"""
         romance = LoveRomanceSystem()
-        purpose = LifePurposeSystem()
         family = DeepFamilyBondsSystem()
         emotions = EmotionalComplexitySystem()
 
@@ -336,13 +273,11 @@ class TestSystemIntegration:
 
         # Test that each system can process events without crashing
         romance_events = romance.process_daily_romantic_development(agents, current_day)
-        purpose_events = purpose.process_daily_purpose_development(agents, current_day)
         family_events = family.process_daily_family_bonds(agents, current_day)
         emotion_events = emotions.process_daily_emotional_complexity(agents, current_day)
 
         # Should return lists (may be empty)
         assert isinstance(romance_events, list)
-        assert isinstance(purpose_events, list)
         assert isinstance(family_events, list)
         assert isinstance(emotion_events, list)
 

@@ -766,6 +766,11 @@ class EconomicEmergenceSystem:
                 if len(agent2_gives) >= 2:
                     break
         
+        # Nobody swaps berries for berries
+        same = set(agent1_gives) & set(agent2_gives)
+        agent1_gives = [good_id for good_id in agent1_gives if good_id not in same]
+        agent2_gives = [good_id for good_id in agent2_gives if good_id not in same]
+        
         # Must have something to trade from both sides
         if not agent1_gives or not agent2_gives:
             return None

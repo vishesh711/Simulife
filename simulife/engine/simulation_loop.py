@@ -14,7 +14,8 @@ from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
 from . import savegame
 from .civilisation import Civilisation
-from .daily_life import DailyLife
+from .character import CharacterSystem
+from .daily_life import CLOSE, FAMILY, WORK, DailyLife, relationship
 from .newcomers import traveller
 from .advanced_events import AdvancedEventSystem
 from .cultural_system import CulturalSystem
@@ -36,12 +37,9 @@ from .population_pressure_system import PopulationPressureSystem
 from .population_dynamics import PopulationDynamicsSystem
 from .generational_culture_system import GenerationalCultureSystem
 # Phase 8: Emergent Phenomena Systems
-from .social_institutions_system import SocialInstitutionsSystem
 from .economic_emergence_system import EconomicEmergenceSystem
 from .cultural_movements_system import CulturalMovementsSystem
-from .civilizational_milestones_system import CivilizationalMilestonesSystem
 from .crisis_response_system import CrisisResponseSystem
-from .inter_group_diplomacy_system import InterGroupDiplomacySystem
 # Phase 9: Advanced AI & Meta-Cognition Systems
 from .self_awareness_system import SelfAwarenessSystem
 from .meta_cognition_system import MetaCognitionSystem
@@ -49,13 +47,31 @@ from .consciousness_metrics_system import ConsciousnessMetricsSystem
 # Phase 10: Love & Romance System
 from .love_romance_system import LoveRomanceSystem
 # Phase 10: Deep Human Emotions & Life Purpose Systems
-from .life_purpose_system import LifePurposeSystem
 from .family_bonds_system import DeepFamilyBondsSystem
 from .emotional_complexity_system import EmotionalComplexitySystem
+# What people make of their lives together
+from . import community
+from .settlements import Settlements
+from .undertakings import Undertakings
+from .institutions import Institutions
+from .neighbours import Neighbours
+from .purposes import Purposes
+from .memorable_days import MemorableDays
 # Phase Detection System
-from .phase_detector import PhaseDetector
+from .phases import Phases
 
 RUN_SETTINGS = {"save_dir", "agent_config_paths", "tick_delay", "load_errors"}
+
+# Added after the first worlds were saved. Attribute -> how it starts
+NEWER_SYSTEMS = {
+    "character_system": CharacterSystem,
+    "phases": Phases,
+    "neighbours": Neighbours,
+    "undertakings": Undertakings,
+    "institutions": Institutions,
+    "purposes": Purposes,
+    "memorable_days": MemorableDays,
+}
 
 
 class SimulationEngine:
@@ -80,7 +96,9 @@ class SimulationEngine:
         
         # Initialize advanced event system
         self.civilisation = Civilisation()
-        self.daily_life = DailyLife(self.civilisation)
+        self.settlements = Settlements(self.civilisation)
+        self.neighbours = Neighbours()
+        self.daily_life = DailyLife(self.civilisation, self.settlements, self.neighbours)
         self.event_system = AdvancedEventSystem()
         
         # Initialize Phase 3 completion systems
@@ -93,6 +111,7 @@ class SimulationEngine:
         self.specialization_system = SpecializationSystem()
         self.conflict_system = ConflictSystem()
         self.cultural_artifact_system = CulturalArtifactSystem()
+        self.character_system = CharacterSystem()
         
         # Initialize Phase 5: Group Dynamics systems
         self.group_dynamics_system = GroupDynamicsSystem()
@@ -108,12 +127,9 @@ class SimulationEngine:
         self.generational_culture_system = GenerationalCultureSystem()
         
         # Initialize Phase 8: Emergent Phenomena systems
-        self.social_institutions_system = SocialInstitutionsSystem()
         self.economic_emergence_system = EconomicEmergenceSystem()
         self.cultural_movements_system = CulturalMovementsSystem()
-        self.civilizational_milestones_system = CivilizationalMilestonesSystem()
         self.crisis_response_system = CrisisResponseSystem()
-        self.inter_group_diplomacy_system = InterGroupDiplomacySystem()
         
         # Initialize Phase 9: Advanced AI & Meta-Cognition systems
         self.self_awareness_system = SelfAwarenessSystem()
@@ -122,12 +138,17 @@ class SimulationEngine:
         
         # Initialize Phase 10: Deep Human Emotions & Life Purpose systems
         self.love_romance_system = LoveRomanceSystem()
-        self.life_purpose_system = LifePurposeSystem()
         self.family_bonds_system = DeepFamilyBondsSystem()
         self.emotional_complexity_system = EmotionalComplexitySystem()
         
+        # What people make of their lives together
+        self.undertakings = Undertakings()
+        self.institutions = Institutions()
+        self.purposes = Purposes()
+        self.memorable_days = MemorableDays()
+        
         # Initialize Phase Detection System
-        self.phase_detector = PhaseDetector()
+        self.phases = Phases()
         
         # Create save directory
         os.makedirs(save_dir, exist_ok=True)
@@ -177,9 +198,81 @@ class SimulationEngine:
         self.system_errors[system] = self.system_errors.get(system, 0) + 1
         print(f"ERROR in {system}: {error}")
 
-    def _announce(self, names: List[str], event_type: str, news: str, importance: float = 0.8) -> None:
-        """Tell the village, so that people talk about it."""
-        self.world.add_agent_event(names, event_type, news, "village_center", importance)
+    def _announce(self, names: List[str], event_type: str, news: str, importance: float = 0.8,
+                  village: Any = "theirs") -> None:
+        """Tell people, so that they talk about it. By default the village where it happened to `names` hears of it."""
+        if village == "theirs":
+            village = next((agent.whereabouts for name in names for agent in self.agents if agent.name == name), 0)
+        self.world.add_agent_event(names, event_type, news, "village_center", importance, village)
+
+    def _tell_all(self, names: List[str], event_type: str, news: str) -> None:
+        self._announce(names, event_type, news, 0.7)
+
+    def _leave_mark(self, name: str, kind: str, what: str) -> None:
+        agent = self._living().get(name)
+        if agent:
+            community.happened(self, agent, kind, what)
+
+    def _living(self) -> Dict[str, BaseAgent]:
+        return {agent.name: agent for agent in self.agents if agent.is_alive}
+
+    def _hungry(self) -> List[str]:
+        """The names of those who live where food or water runs out."""
+        villages = community.hungry_villages(self)
+        return [agent.name for agent in self._living().values() if agent.village in villages]
+
+    def _feel_quarrels(self, events: List[Dict[str, Any]]) -> None:
+        """Falling out and making peace is talked about, and stays with those it happened to."""
+        because = {
+            "quarrel": "the quarrel with {}",
+            "peace": "making peace with {}",
+            "grudge": "the break with {}",
+            "too_late": "{} died unforgiven",
+        }
+        for event in events:
+            a, b = event["people"]
+            if event["news"]:
+                self._announce([a, b], event["type"], f"{a} and {b} {event['news']}")
+            for name, other in ((a, b), (b, a)):
+                self._leave_mark(name, event["type"], because[event["type"]].format(other))
+            if event.get("helper"):
+                self._leave_mark(event["helper"], "helped", f"helping {a} and {b} make peace")
+
+    def _mourn(self, death: Dict[str, Any]) -> None:
+        """The village hears of a death, and those who were close grieve."""
+        gone = next(agent for agent in self.agents if agent.name == death["agent"])
+        self._announce([gone.name], "death", f"{gone.name} died at the age of {death['age']}", 1.0)
+        self.stats["agent_deaths"] += 1
+        for agent in self._living().values():
+            word = relationship(agent, gone)
+            if word not in CLOSE and agent.romantic_partner != gone.name:
+                agent.memory.store_memory(f"{gone.name} died", importance=0.7, emotion="sad")
+                continue
+            family = word in FAMILY or agent.romantic_partner == gone.name
+            agent.emotion, agent.emotion_intensity = "grieving", 0.9 if family else 0.6
+            agent.life_satisfaction = max(0.0, agent.life_satisfaction - (0.2 if family else 0.1))
+            agent.memory.store_memory(
+                f"{gone.name} died. I miss them every day", importance=0.95, emotion="grieving", memory_type="relationship"
+            )
+            community.happened(self, agent, "loss", f"the death of {gone.name}")
+
+    def _change_people(self) -> List[Dict[str, Any]]:
+        hungry = self._hungry()
+        for agent in self._living().values():
+            if agent.name in hungry:
+                community.happened(self, agent, "hunger", "the hungry days")
+            if agent.health < 0.35:
+                community.happened(self, agent, "illness", "being so ill")
+        life = self.daily_life
+        chosen = {name: plan.becomes for name, plan in life.plans.items() if plan.becomes}
+        changes = self.character_system.live_on(
+            self.agents, self.world.current_day, chosen, can_ask=bool(life.model and not life.plan_problem)
+        )
+        for change in changes:
+            self._announce(
+                [change["agent"]], "character", f"{change['agent']} has become {change['became']} since {change['because']}"
+            )
+        return changes
 
     def _update_population_stats(self) -> None:
         """Update world population statistics."""
@@ -263,14 +356,18 @@ class SimulationEngine:
             try:
                 for agent in self.agents:
                     self.resource_system.initialize_agent_resources(agent)
+                    agent.memory.today = self.world.current_day
+                self.daily_life.all_circumstances = community.morning(self)
                 interactions = self.daily_life.live_day(self.world, self.agents)
-                discovery = self.daily_life.discovery
-                if discovery:
+                for discovery in self.daily_life.discoveries:
                     self._announce([discovery["by"]], "discovery", discovery["news"], 1.0)
+                    self._leave_mark(discovery["by"], "discovery", "finding out something nobody knew")
                     if verbose:
                         print(f"   💡 Discovery: {discovery['news']}")
-                self.environmental_system.housing = self.civilisation.housing
-                self.environmental_system.warmth = self.civilisation.warmth
+                self.environmental_system.shelter_of = {
+                    village.id: (village.civilisation.housing, village.civilisation.warmth)
+                    for village in self.settlements.villages
+                }
                 self._process_debates(interactions)
                 day_summary["interactions"] = interactions
             except Exception as e:
@@ -312,8 +409,11 @@ class SimulationEngine:
             # Step 4: Process Phase 4: Advanced Behaviors systems
             # 4a: Process skill development and practice
             try:
-                skill_events = self.skill_system.process_daily_skill_activities(
-                    self.agents, self.world.current_day)
+                skill_events = self.skill_system.learn_from_work(
+                    self.agents, self.daily_life.activities, WORK)
+                for event in skill_events:
+                    self._tell_all([event["agent"]], "mastery", f"{event['agent']} has mastered {event['skill']}")
+                    self._leave_mark(event["agent"], "mastery", f"mastering {event['skill']}")
                 day_summary["skill_events"] = skill_events
             except Exception as e:
                 self._report_error("skill system", e)
@@ -322,8 +422,12 @@ class SimulationEngine:
 
             # 4b: Process specialization activities and advancement
             try:
-                specialization_events = self.specialization_system.process_specialization_activities(
-                    self.agents, self.world.current_day)
+                specialization_events = self.specialization_system.find_callings(
+                    self.agents, self.skill_system.practice)
+                for event in specialization_events:
+                    if event["first"]:
+                        self._tell_all([event["agent"]], "calling", f"People now see {event['agent']} as {event['calling']}")
+                        self._leave_mark(event["agent"], "calling", f"becoming {event['calling']}")
                 day_summary["specialization_events"] = specialization_events
             except Exception as e:
                 self._report_error("specialization system", e)
@@ -333,7 +437,8 @@ class SimulationEngine:
             # 4c: Process conflicts and resolution attempts
             try:
                 conflict_events = self.conflict_system.process_daily_conflicts(
-                    self.agents, self.world.current_day)
+                    self.agents, self.world.current_day, self.daily_life.conversations, self._hungry())
+                self._feel_quarrels(conflict_events)
                 day_summary["conflict_events"] = conflict_events
             except Exception as e:
                 self._report_error("conflict system", e)
@@ -343,7 +448,15 @@ class SimulationEngine:
             # 4d: Process cultural artifact creation and preservation
             try:
                 artifact_events = self.cultural_artifact_system.process_daily_artifacts(
-                    self.agents, self.world.current_day)
+                    self.agents, self.world.current_day, self.daily_life.activities, self.world.events,
+                    {village.id: [found["id"] for found in village.civilisation.known]
+                     for village in self.settlements.villages},
+                    {village.id: [entry.subject for entry in self.memorable_days.days if entry.village == village.id]
+                     for village in self.settlements.villages})
+                for event in artifact_events:
+                    self._announce([event["agent"]] if event["agent"] else [], "culture", event["news"])
+                    if event["agent"]:
+                        self._leave_mark(event["agent"], "making", "making something that will last")
                 day_summary["artifact_events"] = artifact_events
             except Exception as e:
                 self._report_error("artifact system", e)
@@ -375,6 +488,9 @@ class SimulationEngine:
             try:
                 aging_events = self.mortality_system.process_daily_aging(
                     self.agents, self.world.current_day)
+                for event in aging_events:
+                    if event["type"] == "death":
+                        self._mourn(event)
                 day_summary["aging_events"] = aging_events
             except Exception as e:
                 self._report_error("mortality system", e)
@@ -405,6 +521,9 @@ class SimulationEngine:
             try:
                 alive_agents = [a for a in self.agents if getattr(a, 'is_alive', True)]
                 
+                # Every village has land of its own
+                self.population_dynamics_system.carrying_capacity = 50 * len(self.settlements.lived_in)
+
                 # Calculate population and resource pressures
                 population_metrics = self.population_dynamics_system.calculate_population_metrics(alive_agents)
                 resource_pressure = self.population_dynamics_system.calculate_resource_pressure(alive_agents)
@@ -453,16 +572,6 @@ class SimulationEngine:
                 day_summary["cultural_transmission_events"] = []
 
             # Step 8: Process Phase 8: Emergent Phenomena systems
-            # 8a: Process emergent social institutions (governments, schools, religions)
-            try:
-                institutional_events = self.social_institutions_system.process_daily_institutional_emergence(
-                    self.agents, self.group_dynamics_system.groups, self.world, self.world.current_day)
-                day_summary["institutional_events"] = institutional_events
-            except Exception as e:
-                self._report_error("institutional system", e)
-                institutional_events = []
-                day_summary["institutional_events"] = []
-
             # 8b: Process economic emergence (markets, currency, trade networks)
             try:
                 economic_events = self.economic_emergence_system.process_daily_economic_emergence(
@@ -483,43 +592,16 @@ class SimulationEngine:
                 movement_events = []
                 day_summary["movement_events"] = []
 
-            # 8d: Process civilizational milestones (major achievements and progress)
-            try:
-                milestone_events = self.civilizational_milestones_system.process_daily_milestone_analysis(
-                    self.agents, self.group_dynamics_system.groups, 
-                    getattr(self.social_institutions_system, 'institutions', {}),
-                    getattr(self.cultural_movements_system, 'movements', {}),
-                    self.economic_emergence_system.get_economic_summary(),
-                    self.technology_system.get_technology_summary(),
-                    self.world, self.world.current_day)
-                day_summary["milestone_events"] = milestone_events
-            except Exception as e:
-                self._report_error("milestone system", e)
-                milestone_events = []
-                day_summary["milestone_events"] = []
-
             # 8e: Process crisis response (collective adaptation to challenges)
             try:
                 crisis_events = self.crisis_response_system.process_daily_crisis_response(
-                    self.agents, getattr(self.social_institutions_system, 'institutions', {}),
+                    self.agents, {},
                     self.group_dynamics_system.groups, self._normalize_events(world_events), self.world, self.world.current_day)
                 day_summary["crisis_events"] = crisis_events
             except Exception as e:
                 self._report_error("crisis response", e)
                 crisis_events = []
                 day_summary["crisis_events"] = []
-
-            # 8f: Process inter-group diplomacy (international relations and treaties)
-            try:
-                diplomacy_events = self.inter_group_diplomacy_system.process_daily_diplomacy(
-                    self.agents, self.group_dynamics_system.groups,
-                    getattr(self.social_institutions_system, 'institutions', {}),
-                    self._normalize_events(world_events), self.world.current_day)
-                day_summary["diplomacy_events"] = diplomacy_events
-            except Exception as e:
-                self._report_error("diplomacy system", e)
-                diplomacy_events = []
-                day_summary["diplomacy_events"] = []
 
             # Step 9: Process Phase 9: Advanced AI & Meta-Cognition systems
             # 9a: Process self-awareness and identity development
@@ -556,26 +638,20 @@ class SimulationEngine:
             # 10a: Process romantic development and love
             try:
                 romance_events = self.love_romance_system.process_daily_romantic_development(
-                    self.agents, self.world.current_day)
+                    self.agents, self.world.current_day, self.conflict_system.active_conflicts.values())
                 day_summary["romance_events"] = romance_events
                 for event in romance_events:
                     if event["type"] in ("engagement", "marriage_ceremony"):
                         news = "want to marry" if event["type"] == "engagement" else "got married"
                         self._announce(event["couple"], event["type"], f"{' and '.join(event['couple'])} {news}")
+                    if event["type"] == "marriage_ceremony":
+                        for name, partner in (event["couple"], event["couple"][::-1]):
+                            self._leave_mark(name, "love", f"the wedding with {partner}")
+                        community.move_together(self, event["couple"])
             except Exception as e:
                 self._report_error("romance system", e)
                 romance_events = []
                 day_summary["romance_events"] = []
-
-            # 10b: Process life purpose discovery and development
-            try:
-                purpose_events = self.life_purpose_system.process_daily_purpose_development(
-                    self.agents, self.world.current_day)
-                day_summary["purpose_events"] = purpose_events
-            except Exception as e:
-                self._report_error("life purpose system", e)
-                purpose_events = []
-                day_summary["purpose_events"] = []
 
             # 10c: Process deep family bonds and traditions
             try:
@@ -622,6 +698,19 @@ class SimulationEngine:
                 self._report_error("newcomers", e)
                 day_summary["newcomers"] = []
 
+            # Step 10d: Wishes, new villages, institutions, neighbours, purposes and memorable days
+            try:
+                day_summary.update(community.evening(self))
+            except Exception as e:
+                self._report_error("community", e)
+
+            # Step 10e: What people went through changes who they are
+            try:
+                day_summary["character_events"] = self._change_people()
+            except Exception as e:
+                self._report_error("character", e)
+                day_summary["character_events"] = []
+
             # Step 11: Check for emergent phenomena (factions, beliefs, etc.)
             try:
                 emergent_events = self._check_emergent_phenomena()
@@ -629,48 +718,16 @@ class SimulationEngine:
             except Exception as e:
                 self._report_error("emergent phenomena", e)
 
-            # Step 12: Process Phase Detection and Civilization Progression
+            # Step 12: See how far the village has come
             try:
-                recent_events = []  # Collect all events from this day
-                recent_events.extend(world_events)
-                recent_events.extend(interactions)
-                recent_events.extend(cultural_events)
-                recent_events.extend(romance_events)
-                recent_events.extend(milestone_events)
-                
-                # Check for phase transition
-                phase_transition = self.phase_detector.check_transition(
-                    self.world, self.agents, recent_events)
-                
-                if phase_transition:
-                    # Execute phase transition
-                    self.phase_detector.transition_to_phase(
-                        phase_transition.to_phase, phase_transition)
-                    
+                begun = self.phases.look_back(self.world, self.agents, self.civilisation)
+                day_summary["phases"] = [phase.title for phase in begun]
+                for phase in begun:
+                    self._announce([], "phase", phase.news, 0.9)
                     if verbose:
-                        print(f"🌟 CIVILIZATION PHASE TRANSITION!")
-                        print(f"   From: {phase_transition.from_phase}")
-                        print(f"   To: {phase_transition.to_phase}")
-                        print(f"   Population: {phase_transition.population_at_transition} agents")
-                        print(f"   Confidence: {phase_transition.confidence:.1%}")
-                        if phase_transition.trigger_milestones:
-                            print(f"   Triggered by milestones: {[m.name for m in phase_transition.trigger_milestones]}")
-                
-                # Get current phase status for summary
-                phase_status = self.phase_detector.get_current_status(self.world, self.agents)
-                day_summary["phase_status"] = phase_status
-                
-                # Show milestone progress in verbose mode
-                if verbose:
-                    milestone_progress = self.phase_detector.get_milestone_progress()
-                    if milestone_progress:
-                        print(f"   📊 Phase Progress ({phase_status['current_phase']}):")
-                        print(f"      Next Phase: {milestone_progress.get('target_phase', 'Unknown')}")
-                        print(f"      Progress: {milestone_progress.get('progress_percentage', 0):.1f}%")
-                        if milestone_progress.get('recent_milestones'):
-                            print(f"      Recent Milestones: {', '.join(phase_status['recent_milestones'])}")
+                        print(f"   🌟 {phase.title}: {phase.news}")
             except Exception as e:
-                self._report_error("phase detection", e)
+                self._report_error("phases", e)
 
             # Step 13: Advance world state and agent aging
             try:
@@ -693,22 +750,12 @@ class SimulationEngine:
                                       len(specialization_events) + len(conflict_events) + len(artifact_events) +
                                       len(group_events) + len(technology_events) + len(aging_events) +
                                       len(disease_events) + len(population_events) + len(cultural_transmission_events) +
-                                      len(institutional_events) + len(economic_events) + len(movement_events) +
-                                      len(milestone_events) + len(crisis_events) + len(diplomacy_events) +
+                                      len(economic_events) + len(movement_events) +
+                                      len(crisis_events) +
                                       len(self_awareness_events) + len(metacognition_events) + len(consciousness_events) +
-                                      len(romance_events))
+                                      len(romance_events) + len(family_events) + len(emotional_events))
                     
-                    total_activities = (len(interactions) + len(world_events) + len(cultural_events) + 
-                                      len(resource_events) + len(environmental_events) + len(skill_events) +
-                                      len(specialization_events) + len(conflict_events) + len(artifact_events) +
-                                      len(group_events) + len(technology_events) + len(aging_events) +
-                                      len(disease_events) + len(population_events) + len(cultural_transmission_events) +
-                                      len(institutional_events) + len(economic_events) + len(movement_events) +
-                                      len(milestone_events) + len(crisis_events) + len(diplomacy_events) +
-                                      len(self_awareness_events) + len(metacognition_events) + len(consciousness_events) +
-                                      len(romance_events) + len(purpose_events) + len(family_events) + len(emotional_events))
-                    
-                    print(f"   📊 {total_activities} total activities: {len(interactions)} interactions, {len(world_events)} events, {len(cultural_events)} cultural, {len(resource_events)} resource, {len(environmental_events)} environmental, {len(skill_events)} skill, {len(specialization_events)} specialization, {len(conflict_events)} conflict, {len(artifact_events)} artifact, {len(group_events)} group, {len(technology_events)} technology, {len(aging_events)} aging, {len(disease_events)} disease, {len(population_events)} population, {len(cultural_transmission_events)} cultural transmission, {len(institutional_events)} institutional, {len(economic_events)} economic, {len(movement_events)} movement, {len(milestone_events)} milestone, {len(crisis_events)} crisis, {len(diplomacy_events)} diplomacy, {len(self_awareness_events)} self-awareness, {len(metacognition_events)} metacognition, {len(consciousness_events)} consciousness, {len(romance_events)} romance, {len(purpose_events)} purpose, {len(family_events)} family, {len(emotional_events)} emotional")
+                    print(f"   📊 {total_activities} total activities: {len(interactions)} interactions, {len(world_events)} events, {len(cultural_events)} cultural, {len(resource_events)} resource, {len(environmental_events)} environmental, {len(skill_events)} skill, {len(specialization_events)} specialization, {len(conflict_events)} conflict, {len(artifact_events)} artifact, {len(group_events)} group, {len(technology_events)} technology, {len(aging_events)} aging, {len(disease_events)} disease, {len(population_events)} population, {len(cultural_transmission_events)} cultural transmission, {len(economic_events)} economic, {len(movement_events)} movement, {len(crisis_events)} crisis, {len(self_awareness_events)} self-awareness, {len(metacognition_events)} metacognition, {len(consciousness_events)} consciousness, {len(romance_events)} romance, {len(family_events)} family, {len(emotional_events)} emotional")
             except Exception as e:
                 self._report_error("statistics", e)
 
@@ -935,17 +982,21 @@ class SimulationEngine:
         return new_conceptions
 
     def _welcome_newcomers(self, verbose: bool = False) -> List[BaseAgent]:
-        """Add whoever arrives today to the village."""
-        config = traveller(self.world, self.agents)
-        if config is None:
-            return []
-        newcomer = BaseAgent(config, self.world.current_day)
-        self.resource_system.initialize_agent_resources(newcomer)
-        self.agents.append(newcomer)
-        self._announce([newcomer.name], "arrival", f"{newcomer.name} came over the mountains and wants to stay")
-        if verbose:
-            print(f"   🎒 Arrival: {newcomer.name}, {newcomer.age}, settles in the village")
-        return [newcomer]
+        """Add whoever arrives today to the village they come to."""
+        newcomers = []
+        for village in self.settlements.lived_in:
+            config = traveller(self.world, self.settlements.residents(self.agents, village.id), self.agents)
+            if config is None:
+                continue
+            newcomer = BaseAgent(config, self.world.current_day)
+            newcomer.village = village.id
+            self.resource_system.initialize_agent_resources(newcomer)
+            self.agents.append(newcomer)
+            newcomers.append(newcomer)
+            self._announce([newcomer.name], "arrival", f"{newcomer.name} came over the mountains and wants to stay")
+            if verbose:
+                print(f"   🎒 Arrival: {newcomer.name}, {newcomer.age}, settles in {village.name}")
+        return newcomers
 
     def _process_births(self, verbose: bool = False) -> List[Dict[str, Any]]:
         """Check for pregnancies that are due and deliver babies."""
@@ -954,8 +1005,13 @@ class SimulationEngine:
         for birth in births:
             # Update statistics
             self.stats["agent_births"] += 1
+            for child, mother in ((a, b) for a in self.agents for b in self.agents
+                                  if a.name == birth["child_name"] and b.name == birth["parents"][0]):
+                child.village, child.guest_of = mother.village, mother.guest_of
             self._announce([birth["child_name"], *birth["parents"]], "birth",
                            f"{birth['child_name']} was born to {' and '.join(birth['parents'])}", 0.9)
+            for parent in birth["parents"]:
+                self._leave_mark(parent, "birth", f"the birth of {birth['child_name']}")
             
             if verbose:
                 if birth["is_multiple"]:
@@ -1100,12 +1156,21 @@ class SimulationEngine:
         return {name: value for name, value in vars(self).items() if name not in RUN_SETTINGS}
 
     def restore_state(self, state: Dict[str, Any]) -> None:
+        # Systems that did not exist when the world was saved start anew.
+        for name, system in NEWER_SYSTEMS.items():
+            if name not in state:
+                setattr(self, name, system())
         for name, saved in state.items():
+            if isinstance(saved, savegame.Outdated):
+                continue
             current = vars(self).get(name)
             # A newer version may have given a system something the save does not know about.
             if type(saved) is type(current) and hasattr(saved, "__dict__"):
                 vars(saved).update({key: value for key, value in vars(current).items() if key not in vars(saved)})
             setattr(self, name, saved)
+        if "settlements" not in state:
+            self.settlements = Settlements(self.civilisation)
+        self.daily_life.settlements, self.daily_life.neighbours = self.settlements, self.neighbours
 
     def save_simulation(self, save_name: str) -> None:
         """Save the complete world: every person, memory and system."""

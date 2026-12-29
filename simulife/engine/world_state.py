@@ -21,6 +21,7 @@ class WorldEvent:
     location: str
     importance: float
     consequences: List[str]
+    village: Optional[int] = None  # where it happened, or None if it concerns everyone
 
 
 class WorldState:
@@ -153,10 +154,10 @@ class WorldState:
         
         event_type = random.choice(event_types)
         event_descriptions = {
-            "weather_change": "A sudden change in weather patterns affects the region",
-            "resource_discovery": "New resources have been discovered in the area",
-            "natural_phenomenon": "Strange lights appear in the sky, puzzling everyone",
-            "mysterious_occurrence": "Unexplained events occur that spark curiosity and debate"
+            "weather_change": random.choice(["A storm tore through the valley at night", "Thick fog covered the valley all day", "The wind turned, and nobody could keep a fire burning outside"]),
+            "resource_discovery": random.choice(["A tree full of wild honey stands near the river", "The river washed up good flint", "Fresh tracks of a great herd run past the village"]),
+            "natural_phenomenon": random.choice(["Green lights danced in the sky all night", "A star fell from the sky", "The ground shook for a moment"]),
+            "mysterious_occurrence": random.choice(["Something large walked around the village at night", "A raven followed people around all day", "Smoke rose far behind the mountains, where nobody lives"])
         }
         
         event = WorldEvent(
@@ -174,7 +175,8 @@ class WorldState:
         self.event_counter += 1
 
     def add_agent_event(self, agent_names: List[str], event_type: str, 
-                       description: str, location: str, importance: float = 0.5) -> WorldEvent:
+                       description: str, location: str, importance: float = 0.5,
+                       village: Optional[int] = None) -> WorldEvent:
         """Add an event involving specific agents."""
         event = WorldEvent(
             event_id=f"agent_event_{self.event_counter}",
@@ -184,7 +186,8 @@ class WorldState:
             participants=agent_names,
             location=location,
             importance=importance,
-            consequences=[]
+            consequences=[],
+            village=village
         )
         
         self.events.append(event)

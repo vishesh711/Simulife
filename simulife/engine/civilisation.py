@@ -312,6 +312,20 @@ class Civilisation:
         text = f"They live like real humans in the {self.age}. They know {', '.join(known)}."
         return text + (f" They have never heard of {', '.join(unknown)} and never mention them." if unknown else "")
 
+    def carried_along(self) -> "Civilisation":
+        """What people take with them to a new place. Huts and the well stay behind."""
+        other = Civilisation()
+        other.known = [dict(found) for found in self.known if found["id"] != "well"]
+        reachable = other.within_reach()
+        other.effort = {name: effort * 0.6 for name, effort in self.effort.items() if name in reachable}
+        return other
+
+    def learn_from(self, name: str, by: str, day: int, village: str) -> None:
+        """Someone from another village shows how it is done there."""
+        self.known.append({"id": name, "by": by, "day": day, "from": village})
+        if name == "huts":
+            self.homes = max(self.homes, 1.0)
+
     def to_dict(self) -> Dict[str, Any]:
         return {"effort": self.effort, "known": self.known, "homes": self.homes}
 

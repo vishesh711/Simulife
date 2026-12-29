@@ -9,6 +9,11 @@ from typing import Dict, List, Any, Optional, Tuple
 from datetime import datetime
 
 
+def born_with(agent: Any) -> List[str]:
+    """Children inherit what someone was born with, not what life made of them."""
+    return agent.initial_config.get("traits", agent.traits)
+
+
 class GeneticSystem:
     """
     Handles trait inheritance and genetic combination for offspring.
@@ -314,7 +319,7 @@ class FamilyManager:
             child_family_name = f"{random.choice(prefixes)}{random.choice(suffixes)}"
         
         # Genetic combination
-        child_traits = GeneticSystem.combine_traits(parent1.traits, parent2.traits)
+        child_traits = GeneticSystem.combine_traits(born_with(parent1), born_with(parent2))
         child_personality = GeneticSystem.combine_personality_scores(
             parent1.personality_scores, parent2.personality_scores
         )

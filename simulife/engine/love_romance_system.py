@@ -196,9 +196,11 @@ class LoveRomanceSystem:
             "honeymoon_tradition": True
         }
     
-    def process_daily_romantic_development(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
-        """Process all romantic developments for a single day."""
+    def process_daily_romantic_development(self, agents: List[Any], current_day: int,
+                                           quarrels: Any = ()) -> List[Dict[str, Any]]:
+        """Process all romantic developments for a single day. Nobody promises to marry or marries in a quarrel."""
         events = []
+        self._quarrelling = {frozenset(quarrel.people) for quarrel in quarrels}
         
         self._part_from_the_dead(agents, current_day)
         
@@ -226,6 +228,9 @@ class LoveRomanceSystem:
         self._update_romance_statistics(agents, current_day)
         
         return events
+    
+    def _in_quarrel(self, relationship: RomanticRelationship) -> bool:
+        return frozenset((relationship.partner1, relationship.partner2)) in self._quarrelling
     
     def _is_free(self, agent: Any, current_day: int) -> bool:
         """Alive, grown up, without a partner and not in mourning."""
@@ -318,6 +323,7 @@ class LoveRomanceSystem:
         for other_agent in all_agents:
             if (other_agent != agent and 
                 other_agent.is_alive and
+                agent.whereabouts == other_agent.whereabouts and
                 not self._are_closely_related(agent, other_agent) and
                 other_agent.gender in self._drawn_to(agent) and
                 agent.gender in self._drawn_to(other_agent) and
@@ -423,7 +429,7 @@ class LoveRomanceSystem:
                             or not self._is_free(agent, current_day)
                             or attraction.courtship_attempts >= self.courtship_patience):
                         attraction.status = RelationshipStatus.SEPARATED  # They let it go
-                    else:
+                    elif agent.whereabouts == target_agent.whereabouts:
                         
                         courtship_event = self._attempt_courtship_activity(
                             agent, target_agent, attraction, current_day
@@ -775,6 +781,9 @@ class LoveRomanceSystem:
             if not (agent1 and agent2 and agent1.is_alive and agent2.is_alive):
                 continue
             
+            if self._in_quarrel(relationship):
+                continue
+            
             # Update relationship over time
             progression_event = self._update_relationship_progression(relationship, agent1, agent2, current_day)
             if progression_event:
@@ -830,7 +839,8 @@ class LoveRomanceSystem:
             if (relationship.status == RelationshipStatus.ENGAGED and
                 relationship.wedding_planned and 
                 relationship.wedding_day and 
-                relationship.wedding_day <= current_day):
+                relationship.wedding_day <= current_day and
+                not self._in_quarrel(relationship)):
                 
                 agent1 = self._get_agent_by_name(agents, relationship.partner1)
                 agent2 = self._get_agent_by_name(agents, relationship.partner2)

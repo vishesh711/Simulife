@@ -1,20 +1,26 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Tree } from '@dgreenheck/ez-tree';
-import { bareGround, CART, distance, FIELD, heightAt, HUTS, inField, PATHS, PEN, Point, riverX, WORK_SPOTS } from './layout';
+import { bareGround, CART, distance, FIELD, heightAt, HUTS, inField, inWorld, local, PATHS, PEN, Point, riverX, SITES, stoneOf, WORK_SPOTS } from './layout';
 import { fractal, seededRandom, smoothstep } from './noise';
 import type { SeasonLook } from './season';
-import { cropRows } from './terrain';
+import { AGAINST_THE_SUN, sunlight } from './sunlight';
+import { cropRows, moveTo } from './terrain';
 
 /** Shared by everything that sways. */
 export const wind = { uTime: { value: 0 }, uWind: { value: 0.5 } };
 
-/** Lights both sides of a flat leaf alike, as light shines through it. */
-const translucent = (shader: { fragmentShader: string }) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <normal_fragment_begin>',
-    THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')
-  );
+/** Lights both sides of a flat leaf alike and lets it glow against the sun, as light shines through it. */
+const translucent = (shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }) => {
+  Object.assign(shader.uniforms, sunlight);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uSunDirection, uSunLight;')
+    .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+    .replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunLight * (0.055 + 0.2 * ${AGAINST_THE_SUN}) * vec3(1.05, 1.0, 0.6);`
+    );
 };
 
 /** Bends a plant more the higher up it is. */
@@ -200,13 +206,18 @@ interface Grown extends Species {
   scale: number;
 }
 
-/** The forest: full trees near the village and flat pictures of them on the far slopes. */
+/** The forest: full trees near the village one looks at, and flat pictures of them everywhere else. */
 export class Forest extends THREE.Group {
   private readonly leaves: { material: THREE.MeshLambertMaterial; mesh: THREE.InstancedMesh; species: Species }[] = [];
-  private readonly distant: { mesh: THREE.InstancedMesh; species: Species }[] = [];
+  private readonly distant: { material: THREE.MeshLambertMaterial; species: Species }[] = [];
+
+  private readonly near = new THREE.Group();
+  /** For each place, pictures of the trees that stand there while one looks from afar */
+  private readonly fromAfar = SITES.map(() => new THREE.Group());
 
   constructor(renderer: THREE.WebGLRenderer) {
     super();
+    this.add(this.near, ...this.fromAfar);
     const grown = SPECIES.map((species): Grown => {
       const tree = new Tree();
       tree.loadPreset(species.preset);
@@ -220,8 +231,21 @@ export class Forest extends THREE.Group {
     const spots = plantTrees();
     grown.forEach((species, kind) => {
       this.plantNear(species, spots.near.filter((spot) => spot.kind === kind));
-      if (kind !== BUSH) this.plantFar(species, spots.far.filter((spot) => spot.kind === kind), renderer);
+      if (kind === BUSH) return;
+      const picture = this.takePicture(species, renderer);
+      const ofKind = (trees: TreeSpot[]) => trees.filter((spot) => spot.kind === kind);
+      this.add(plantPictures(picture, ofKind(spots.far)));
+      this.fromAfar.forEach((group, site) =>
+        group.add(plantPictures(picture, ofKind(spots.near).map((spot) => ({ ...spot, ...inWorld(site, spot) }))))
+      );
     });
+    this.lookFrom(0);
+  }
+
+  /** Plants the full trees around one place. */
+  lookFrom(site: number) {
+    moveTo(this.near, site);
+    this.fromAfar.forEach((group, other) => (group.visible = other !== site));
   }
 
   setSeason(look: SeasonLook) {
@@ -238,7 +262,7 @@ export class Forest extends THREE.Group {
       material.alphaTest = species.evergreen ? 0.4 : 0.4 + (1 - look.foliage) * 0.3;
       mesh.visible = species.evergreen || look.foliage > 0;
     }
-    for (const { mesh, species } of this.distant) tint(species, (mesh.material as THREE.MeshLambertMaterial).color);
+    for (const { material, species } of this.distant) tint(species, material.color);
   }
 
   private plantNear(species: Grown, spots: TreeSpot[]) {
@@ -264,23 +288,32 @@ export class Forest extends THREE.Group {
     }
     for (const mesh of [trunks, crowns]) mesh.castShadow = mesh.receiveShadow = true;
     this.leaves.push({ material, mesh: crowns, species });
-    this.add(trunks, crowns);
+    this.near.add(trunks, crowns);
   }
 
-  private plantFar(species: Grown, spots: TreeSpot[], renderer: THREE.WebGLRenderer) {
+  private takePicture(species: Grown, renderer: THREE.WebGLRenderer): Picture {
     const { tree, scale, height } = species;
     const { texture, width } = photograph(tree, scale, height, renderer);
     const sheet = new THREE.PlaneGeometry(width, height).translate(0, height / 2, 0);
-    const crossed = mergeCrossed(sheet);
+    const geometry = upright(mergeCrossed(sheet));
     const material = new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.35, side: THREE.DoubleSide });
     material.onBeforeCompile = translucent;
-    const mesh = instances(upright(crossed), material, spots.length);
-    const tint = new THREE.Color();
-    for (const spot of spots) place(mesh, standing(spot.x, spot.z, spot.turn, spot.size * 1.15, 0.6), tint.setHSL(0, 0, 0.6 + 0.4 * spot.shade));
-    this.distant.push({ mesh, species });
-    this.add(mesh);
+    this.distant.push({ material, species });
+    return { geometry, material };
   }
 }
+
+interface Picture {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
+const plantPictures = ({ geometry, material }: Picture, spots: TreeSpot[]) => {
+  const mesh = instances(geometry, material, spots.length);
+  const tint = new THREE.Color();
+  for (const spot of spots) place(mesh, standing(spot.x, spot.z, spot.turn, spot.size * 1.15, 0.6), tint.setHSL(0, 0, 0.6 + 0.4 * spot.shade));
+  return mesh;
+};
 
 interface TreeSpot extends Point {
   kind: number;
@@ -303,6 +336,10 @@ const plantTrees = () => {
     { ...CART, radius: 3 },
     { x: 25, z: -15, radius: 3.5 },
     { x: 1, z: -35, radius: 6 },
+    { ...stoneOf(2), radius: 5 },
+    // The ways to the neighbours, once there are any
+    ...Array.from({ length: 12 }, (_, i) => ({ x: 0, z: 18 + i * 5.5, radius: 2.4 })),
+    ...Array.from({ length: 9 }, (_, i) => ({ x: 1, z: -34 - i * 5.5, radius: 2.4 })),
   ];
   const fits = (x: number, z: number, room: number) =>
     Math.abs(x - riverX(z)) > 9 && !inField(x, z, 4) && keepClear.every((spot) => distance(spot, { x, z }) > spot.radius) &&
@@ -332,6 +369,8 @@ const plantTrees = () => {
     const z = -Math.cos(angle) * reach;
     const height = heightAt(x, z);
     const steep = Math.hypot(heightAt(x + 3, z) - height, heightAt(x, z + 3) - height) / 3;
+    // Room for villages, and for the way between them
+    if (Math.hypot(x, local(z)) < NEAR_FOREST || (z > 0 && z < SITES[2].z && Math.abs(x) < 18)) continue;
     if (height > 85 || steep > 0.75 || Math.abs(x - riverX(z)) < 11) continue;
     if (random() > Math.max(smoothstep(0.38, 0.62, fractal(x * 0.018, z * 0.018, 4)), reach < 100 ? 0.12 : 0)) continue;
     far.push(tree(x, z, random() < 0.35 + height / 60 ? 3 + Math.floor(random() * 2) : Math.floor(random() * 3)));

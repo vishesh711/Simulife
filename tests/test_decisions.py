@@ -116,9 +116,9 @@ def test_the_ill_rest_whatever_was_decided(engine):
 def test_a_foolish_model_cannot_starve_the_village(engine, folly):
     for _ in range(100):
         live(engine, decisions=same_for_all(engine, morning=folly, afternoon=folly))
-    engine.world.season = "winter"
-    assert all(agent.is_alive for agent in engine.agents)
-    assert min(agent.health for agent in engine.agents) > 0.5
+        # Anyone can die of an accident, but hunger would make people weak for days before
+        assert min(agent.health for agent in engine.agents) > 0.5
+        assert min(agent.personal_resources["food"] for agent in engine.agents if agent.is_alive) > 0.1
 
 
 def test_decisions_are_saved(engine, make_engine):

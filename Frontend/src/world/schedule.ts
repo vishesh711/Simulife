@@ -5,7 +5,7 @@
 
 import type { Agent, Conversation, Day, SimulationState } from '@/services/api';
 import {
-  distance, doorOf, FIRE, fireSeat, headingTo, insideHut, Place, Point, restingSeat, ROAMING, route, Spot, talkSpot,
+  atTheStones, distance, doorOf, FIRE, fireSeat, headingTo, insideHut, inWorld, journey, Place, Point, restingSeat, ROAMING, route, Spot, talkSpot,
   WORK_SPOTS,
 } from './layout';
 
@@ -13,6 +13,7 @@ const DAWN = 6;
 const NIGHTFALL = 22;
 const WAKING_SHARE = 0.94; // of the time a day takes to watch; the night passes quickly
 const METRES_PER_HOUR = 33; // an easy walk at the normal day length
+const BRISK = 48; // those who have to go further start before sunrise
 const ROAMING_STOP_HOURS = 1;
 const CRADLE_AGE = 2; // younger ones stay indoors
 const NEWCOMERS_ARRIVE = 15;
@@ -35,6 +36,8 @@ export const liveHour = (state: SimulationState, day: number, receivedAt: number
 export type Doing = 'walk' | 'stand' | 'talk' | 'campfire' | 'sleep' | string;
 
 export interface Moment extends Spot {
+  /** The village they are in, or on the way to */
+  village: number;
   doing: Doing;
   /** What to call it, such as "Lara chops firewood" */
   text: string;
@@ -51,6 +54,7 @@ export interface Talk extends Conversation {
 }
 
 interface Stretch {
+  village: number;
   from: number;
   to: number;
   doing: Doing;
@@ -66,17 +70,25 @@ export class LiveDay {
   readonly talks: Talk[];
   private readonly tracks = new Map<string, Stretch[]>();
 
-  constructor(readonly day: Day, agents: Agent[], private readonly knows: ReadonlySet<string> = new Set()) {
+  /** `knows` holds what the people of each village have found out. */
+  constructor(readonly day: Day, private readonly agents: Agent[], private readonly knows: ReadonlySet<string>[] = []) {
     this.talks = day.conversations.map((talk) => ({ ...talk, from: talk.start }));
-    agents.forEach((agent, index) => this.tracks.set(agent.name, this.plan(agent, index, agents.length)));
+    agents.forEach((agent) => this.tracks.set(agent.name, this.plan(agent)));
+  }
+
+  /** Which bed someone has in a village. Guests come after those who live there. */
+  private bedOf(agent: Agent, village: number) {
+    const residents = this.agents.filter((other) => other.village === village);
+    const guests = this.agents.filter((other) => other.village !== village && other.guestOf === village);
+    return [...residents, ...guests, agent].indexOf(agent);
   }
 
   at(name: string, hour: number): Moment | null {
     const track = this.tracks.get(name);
     if (!track) return null;
     const stretch = track.find((candidate) => hour < candidate.to) ?? track[track.length - 1];
-    const { doing, text, tool, talk } = stretch;
-    if (!stretch.way) return { ...stretch.spot, doing, text, tool, talk, walked: stretch.walked };
+    const { doing, text, tool, talk, village } = stretch;
+    if (!stretch.way) return { ...stretch.spot, village, doing, text, tool, talk, walked: stretch.walked };
 
     const { points, lengths, total } = stretch.way;
     const walked = total * Math.min(1, Math.max(0, (hour - stretch.from) / (stretch.to - stretch.from)));
@@ -89,6 +101,7 @@ export class LiveDay {
       x: a.x + (b.x - a.x) * t,
       z: a.z + (b.z - a.z) * t,
       heading: headingTo(a, b),
+      village,
       doing,
       text,
       tool,
@@ -103,26 +116,36 @@ export class LiveDay {
     return share < 0 || share >= 1 ? -1 : Math.floor(share * talk.lines.length);
   }
 
-  private plan({ name, age }: Agent, index: number, count: number): Stretch[] {
+  private plan(agent: Agent): Stretch[] {
+    const { name, age } = agent;
     const activities = this.day.activities.filter((activity) => activity.agent === name);
     const track: Stretch[] = [];
     const firstDay = this.day.day <= 1;
+    // Everything is planned as if for the first village, and turned into where it really is at the end.
+    let village = activities[0]?.came_from ?? activities[0]?.village ?? agent.guestOf ?? agent.village;
+    let index = this.bedOf(agent, village);
+    const count = this.agents.length;
     let here = firstDay ? gatheredSpot(index, count) : insideHut(index);
     let hour = DAWN + index * 0.06;
     let walked = 0;
 
     const stay = (until: number, doing: Doing, text: string, tool: string | null = null, talk: Talk | null = null) => {
-      if (until > hour) track.push({ from: hour, to: until, doing, text, tool, spot: here, walked, talk });
+      if (until > hour) track.push({ from: hour, to: until, village, doing, text, tool, spot: inWorld(village, here), walked, talk });
       hour = Math.max(hour, until);
     };
-    const go = (to: Spot, latest: number, text: string, tool: string | null = null) => {
-      if (distance(here, to) > 0.3) {
-        const points = route(here, to);
-        const lengths = points.slice(1).map((point, i) => distance(points[i], point));
-        const total = lengths.reduce((sum, length) => sum + length, 0);
+    const go = (to: Spot, latest: number, text: string, tool: string | null = null, goal = village) => {
+      if (goal !== village || distance(here, to) > 0.3) {
+        let points = goal === village ? route(here, to).map((point) => inWorld(village, point)) : journey(village, here, goal, to);
+        let lengths = points.slice(1).map((point, i) => distance(points[i], point));
+        let total = lengths.reduce((sum, length) => sum + length, 0);
+        while (goal !== village && lengths.length > 1 && total > (latest - hour) * BRISK) {
+          total -= lengths[0];
+          [points, lengths] = [points.slice(1), lengths.slice(1)];
+        }
+        village = goal;
         const arrival = Math.min(hour + total / METRES_PER_HOUR, Math.max(latest, hour + 0.05));
         const way = { points, lengths, total };
-        track.push({ from: hour, to: arrival, doing: 'walk', text, tool, spot: to, way, walked, talk: null });
+        track.push({ village, from: hour, to: arrival, doing: 'walk', text, tool, spot: inWorld(village, to), way, walked, talk: null });
         hour = arrival;
         walked += total;
       }
@@ -130,14 +153,16 @@ export class LiveDay {
     };
 
     if (this.day.day > 0 && age < CRADLE_AGE) {
-      return [{ from: 0, to: Infinity, doing: 'sleep', text: `${name} is in the cradle`, tool: null, spot: insideHut(index), walked, talk: null }];
+      village = activities[0]?.village ?? village; // carried along when the family moves
+      index = this.bedOf(agent, village);
+      return [{ village, from: 0, to: Infinity, doing: 'sleep', text: `${name} is in the cradle`, tool: null, spot: inWorld(village, insideHut(index)), walked, talk: null }];
     }
     if (this.day.day > 0 && !activities.length) {
       // Someone new, coming down from the mountains to join the others at the fire.
       const trail = WORK_SPOTS.explore[0];
-      track.push({ from: 0, to: NEWCOMERS_ARRIVE, doing: 'sleep', text: `${name} is still far away`, tool: null, spot: trail, walked, talk: null });
+      track.push({ village, from: 0, to: NEWCOMERS_ARRIVE, doing: 'sleep', text: `${name} is still far away`, tool: null, spot: inWorld(village, trail), walked, talk: null });
       [here, hour] = [trail, NEWCOMERS_ARRIVE];
-      const fire = this.talks.find((talk) => talk.location === 'campfire');
+      const fire = this.talks.find((talk) => talk.location === 'campfire' && talk.village === village);
       go(fireSeat(fire?.participants.length ?? 0), fire?.start ?? NIGHTFALL, `${name} arrives from the mountains`);
       stay(fire?.end ?? hour, 'campfire', `${name} meets everyone at the fire`);
       go(insideHut(index), NIGHTFALL + 1.8, `${name} gets a bed for the night`);
@@ -146,8 +171,8 @@ export class LiveDay {
     }
     stay(hour, 'stand', '');
     track.unshift({
-      from: 0, to: hour, doing: firstDay ? 'stand' : 'sleep', text: `${name} ${firstDay ? 'is awake' : 'is waking up'}`,
-      tool: null, spot: here, walked: 0, talk: null,
+      village, from: 0, to: hour, doing: firstDay ? 'stand' : 'sleep', text: `${name} ${firstDay ? 'is awake' : 'is waking up'}`,
+      tool: null, spot: inWorld(village, here), walked: 0, talk: null,
     });
     if (this.day.day === 0) return [{ ...track[0], to: Infinity }];
     if (!firstDay) go(doorOf(index), hour + 0.3, `${name} is waking up`);
@@ -155,22 +180,30 @@ export class LiveDay {
     for (const activity of activities) {
       // Leave enough of the activity to be seen doing it, even after a long way.
       const latest = hour + (activity.end - hour) * 0.55;
+      if (activity.came_from !== null && activity.came_from !== activity.village) {
+        index = this.bedOf(agent, activity.village);
+        go(doorOf(index), activity.end - 0.4, activity.description, null, activity.village);
+        stay(activity.end, 'stand', `${name} has arrived`);
+        continue;
+      }
       if (activity.conversation) {
         const talk = this.talks.find((candidate) => candidate.id === activity.conversation)!;
         const position = talk.participants.indexOf(name);
         const atFire = activity.location === 'campfire';
-        const meeting = this.talks.filter((other) => other.start === talk.start && other.location === talk.location);
+        const meeting = this.talks.filter((other) => other.start === talk.start && other.location === talk.location && other.village === village);
         const spot = atFire
           ? fireSeat(position)
+          : talk.occasion === 'stones'
+          ? atTheStones(position)
           : talkSpot(activity.location as Place, meeting.indexOf(talk), position, talk.participants.length);
         go(spot, latest, atFire ? `${name} goes to the fire` : `${name} goes to meet someone`);
         talk.from = Math.max(talk.from, hour + 0.1);
         stay(activity.end, atFire ? 'campfire' : 'talk', activity.description, null, talk);
         continue;
       }
-      const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start);
+      const sameWork = this.day.activities.filter((o) => o.kind === activity.kind && o.start === activity.start && o.village === village);
       const position = sameWork.indexOf(activity);
-      const spots = (activity.kind === 'study' && !this.knows.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(index)];
+      const spots = (activity.kind === 'study' && !this.knows[village]?.has('writing') ? null : WORK_SPOTS[activity.kind]) ?? [restingSeat(index)];
       // Once every chair at the table is taken, people read in front of their home.
       const seat = activity.kind === 'study' && position >= spots.length ? restingSeat(index) : standApart(spots, position);
       go(seat, latest, `${name} is on the way`, activity.kind);

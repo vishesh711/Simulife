@@ -99,6 +99,47 @@ Dates are what archaeologists currently think. Some early ones, such as the firs
 What people do and say comes from the simulation. Without a language model, their lines are composed from their real
 goals, moods, relationships and work.
 
+### From travellers to a people
+
+The village moves through six phases: a band of travellers, makers, couples, families, one people, neighbours. A phase
+begins when its steps have really happened, such as the first wedding, the first hut or a child born here turning one.
+The Chronicle shows the days they happened and what comes next. The last phase begins once some of them have started a
+village of their own and the two villages visit each other. In some worlds nobody ever wants that.
+
+### What they start by themselves
+
+Nothing here is planned. A wish grows in somebody out of their own life, they ask the others face to face, and everyone
+decides for themselves. If too few agree, nothing comes of it.
+
+- **Villages of their own**: an old grudge, too many people around one fire or a restless heart can make someone want to
+  leave. If enough come along, they set out in spring with what they know and what they can carry, and begin again with
+  tents further down the river. Up to three villages can stand there. One that becomes too small is given up.
+- **What they keep up together**: a council that sits down with those who quarrel, lessons for the children, healers,
+  stones for the dead and an autumn feast. Each one starts because somebody missed it, and ends when nobody carries it on.
+- **Neighbours**: people walk over to see friends, or to ask for what runs short, and stay the night. Out of these visits
+  come trade, teaching, promises, disputes and marriages.
+- **What they live for**: the work people keep doing and what happens to them can give their life a direction, such as
+  healing, building or roaming. It draws them to certain work and wishes.
+- **Days they remember**: a winter that took nobody, the last tent, a first grandchild. People make songs about them.
+
+Once there is more than one village, their names appear above the list of people. Click one to fly there.
+
+### Life leaves its marks
+
+- **Learning**: people get better at the work they do, faster next to somebody who knows it well. Whoever keeps doing
+  the same work becomes known for it, as the hunter, the healer or the storyteller.
+- **Quarrels**: two people can fall out over a borrowed knife or who decides for everyone. Then they avoid each other
+  or speak sharply, until they make peace or a friend helps them. A quarrel that lasts too long ends the friendship.
+- **Loss**: a death is mourned by those who were close.
+- **Stories and things**: people sing, tell, paint, carve and weave what happened to them. A song nobody passes on is
+  lost with the last person who knew it.
+- **Character**: a birth, a loss, a quarrel or a great discovery can change who someone is. The same loss may leave one
+  person bitter and another gentle, depending on who they were before. This takes a year or more between changes. With
+  an AI model, it decides who they become.
+
+Click a person to see what they are known for, whom they quarrel with and how life changed them. The Chronicle lists
+what the villages have made.
+
 ### Let an AI model decide and speak for them
 
 Get a free API key for [Nemotron 3.5 Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) from

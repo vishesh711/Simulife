@@ -47,8 +47,8 @@ CALLINGS = [
 ]
 
 
-def traveller(world: Any, agents: List[Any]) -> Optional[Dict[str, Any]]:
-    """Who arrives today, as an agent configuration, or None on most days."""
+def traveller(world: Any, agents: List[Any], everyone: Optional[List[Any]] = None) -> Optional[Dict[str, Any]]:
+    """Who arrives today where `agents` live, as an agent configuration, or None on most days."""
     adults = [agent for agent in agents if agent.is_alive and agent.age >= 18]
     if not adults or len(adults) >= FULL_VILLAGE or world.season == "winter" or hungry(adults):
         return None
@@ -59,7 +59,7 @@ def traveller(world: Any, agents: List[Any]) -> Optional[Dict[str, Any]]:
     women = sum(agent.gender == "female" for agent in adults)
     fewer = "female" if women < len(adults) / 2 else "male"
     gender = fewer if random.random() < 0.75 else random.choice(["female", "male"])
-    taken = {agent.name for agent in agents}
+    taken = {agent.name for agent in everyone or agents}
     names = [name for name in NAMES[gender] if name not in taken]
     if not names:
         return None

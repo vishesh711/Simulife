@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from ..agents.llm_integration import LLMProvider, UnusableAnswer
-from .dialogue_writer import describe_state, memories_of, one_line, parse_json, recent_events
+from .character import TRAITS
+from .dialogue_writer import describe_community, describe_state, memories_of, one_line, parse_json, recent_events
 
 DECIDING_AGE = 6
 DAYS_BETWEEN_AIMS = 10
@@ -31,10 +32,16 @@ Decide as that person would, from their character, mood, aims, relationships and
   Flat: "I will make strong tools to keep my family safe." Alive: "That blade snapped in my hand yesterday. Not again, not with a child behind me."
   The example only shows the manner. Never reuse its words. People know nothing about our time.
 - "aim" is only for someone whose life has just changed direction: what they now want, starting with a verb, at most 8 words. Leave it out for nearly everyone.
+- "becomes" is only for those who are at a turning point. It is one word for who they are from now on: BECOMES.
+  Choose what follows from what they went through and from who they were. The same loss makes one person gentle and another bitter.
+- "decides" is only for those who have to DECIDE something. It is "yes" or "no". Leaving friends behind is hard, and so is staying where one is unhappy.
+  Answer as that person would. Many people say no to what others dream of.
 - Use only the people, work and facts given.
 
 Answer with JSON only, in this form, with one entry for every person:
-{"people": [{"name": "Name", "morning": "work", "afternoon": "work", "meet": "Name", "thought": "..."}]}"""
+{"people": [{"name": "Name", "morning": "work", "afternoon": "work", "meet": "Name", "thought": "..."}]}""".replace(
+    "BECOMES", ", ".join(TRAITS)
+)
 
 
 @dataclass
@@ -44,6 +51,8 @@ class Plan:
     meet: Optional[str] = None  # a name, "nobody", or None for whoever is around
     thought: str = ""
     aim: str = ""
+    becomes: str = ""  # who they are from now on, for those at a turning point
+    decides: Optional[bool] = None  # yes or no, for those who have to make up their mind
 
 
 def plan_day(
@@ -53,12 +62,13 @@ def plan_day(
     work: Dict[str, str],
     stock: Dict[str, float],
     civilisation: Any,
+    circumstances: Any,
 ) -> Dict[str, Plan]:
     """What each person decided, by name. `work` says what can be done today. Raises ModelError if nothing is usable."""
     deciding = [agent for agent in people if agent.age >= DECIDING_AGE]
     if not deciding:
         return {}
-    prompt = f"{INSTRUCTIONS}\n\n{describe_morning(world, deciding, work, stock, civilisation)}"
+    prompt = f"{INSTRUCTIONS}\n\n{describe_morning(world, deciding, work, stock, civilisation, circumstances)}"
     answer = parse_json(provider.generate_response(prompt, max_tokens=600 + 120 * len(deciding), temperature=None))
     names = {agent.name.lower(): agent.name for agent in people}
     can_decide = {agent.name for agent in deciding}
@@ -79,7 +89,8 @@ def read_plan(row: Dict[str, Any], name: str, names: Dict[str, str], work: Dict[
     morning, afternoon = (
         kind if kind in work else None for kind in (word(row.get("morning")), word(row.get("afternoon")))
     )
-    if not morning and not afternoon:
+    decides = {"yes": True, "no": False}.get(word(row.get("decides")))
+    if not morning and not afternoon and decides is None:
         return None
     meet = word(row.get("meet"))
     aim = one_line(row.get("aim"), 80).rstrip(".")
@@ -89,8 +100,10 @@ def read_plan(row: Dict[str, Any], name: str, names: Dict[str, str], work: Dict[
         morning,
         afternoon,
         "nobody" if meet == "nobody" else names[meet] if meet in names and names[meet] != name else None,
-        one_line(row.get("thought"), 200),
-        aim[:1].lower() + aim[1:] if 2 <= len(aim.split()) <= 12 else "",
+        thought=one_line(row.get("thought"), 200),
+        aim=aim[:1].lower() + aim[1:] if 2 <= len(aim.split()) <= 12 else "",
+        becomes=word(row.get("becomes")) if word(row.get("becomes")) in TRAITS else "",
+        decides=decides,
     )
 
 
@@ -99,19 +112,20 @@ def word(value: Any) -> str:
 
 
 def describe_morning(
-    world: Any, people: List[Any], work: Dict[str, str], stock: Dict[str, float], civilisation: Any
+    world: Any, people: List[Any], work: Dict[str, str], stock: Dict[str, float], civilisation: Any, circumstances: Any
 ) -> str:
-    recent = recent_events(world, 4)
+    recent = recent_events(world, 4, circumstances)
     stores = ", ".join(f"{amount_word(stock[name])} {title}" for name, title in STORES.items())
     parts = [
         f"Morning of day {world.current_day}. It is {world.season}, the weather is {world.weather}.",
         civilisation.describe(),
         f"The village has {stores}.",
+        *describe_community(circumstances),
         "Recent events: " + ("; ".join(recent) or "nothing unusual"),
         "\nWORK",
         *(f"- {kind}: {does}" for kind, does in work.items()),
         "\nPEOPLE",
-        *(describe_person(agent, people, work, civilisation) for agent in people),
+        *(describe_person(agent, people, work, civilisation, circumstances) for agent in people),
     ]
     return "\n".join(parts)
 
@@ -123,17 +137,23 @@ def amount_word(amount: float) -> str:
     return "almost no" if amount < 0.2 else "little" if amount < 0.45 else "enough" if amount < 0.8 else "plenty of"
 
 
-def describe_person(agent: Any, people: List[Any], work: Dict[str, str], civilisation: Any) -> str:
+def describe_person(agent: Any, people: List[Any], work: Dict[str, str], civilisation: Any, circumstances: Any) -> str:
     skills = sorted((s for s in agent.skills.items() if isinstance(s[1], (int, float))), key=lambda skill: -skill[1])[
         :3
     ]
     lately = [action.replace(f"{agent.name} ", "", 1) for action in agent.action_history[-2:]]
-    text = f"{describe_state(agent)} Good at {', '.join(name.replace('_', ' ') for name, _ in skills) or 'little yet'}."
+    text = f"{describe_state(agent, circumstances)} Good at {', '.join(name.replace('_', ' ') for name, _ in skills) or 'little yet'}."
     if lately:
         text += f" Yesterday: {', then '.join(lately)}."
     idea = civilisation.hunch([kind for kind, does in work.items() if does in lately])
     if idea:
         text += f' Has a strange idea: "{idea}"'
+    turning = circumstances.turning_points.get(agent.name)
+    if turning:
+        text += f" IS AT A TURNING POINT after {', '.join(turning)}."
+    question = circumstances.questions.get(agent.name)
+    if question:
+        text += f" HAS TO DECIDE: {question}"
     present = {person.name for person in people}
     remembered = [memory for name in agent.relationships if name in present for memory in memories_of(agent, name, 1)]
     for memory in remembered[-3:]:

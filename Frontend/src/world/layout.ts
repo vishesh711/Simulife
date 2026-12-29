@@ -1,4 +1,10 @@
-/** Where everything is. Units are metres, +x is east and +z is south. */
+/**
+ * Where everything is. Units are metres, +x is east and +z is south.
+ *
+ * Down the river there are three places where a village can stand. They have the same lie of the
+ * land, every second one turned around, like bends of one valley. So all spots in this file are
+ * given as if for the first village, and `inWorld` turns them into where they really are.
+ */
 
 import { clamp, fractal, ridges, smoothstep } from './noise';
 
@@ -21,6 +27,21 @@ const facing = (x: number, z: number, targetX: number, targetZ: number): Spot =>
   z,
   heading: headingTo({ x, z }, { x: targetX, z: targetZ }),
 });
+
+/** The places for villages, in the order in which the engine numbers them. `side` -1 swaps north and south. */
+export const SITES = [{ z: 0, side: 1 }, { z: 165, side: -1 }, { z: 330, side: 1 }];
+/** Halfway between two places */
+export const HALFWAY = 82.5;
+export const siteAt = (z: number) => (z < HALFWAY ? 0 : z < 3 * HALFWAY ? 1 : 2);
+/** How far north or south of the middle of its own place something is */
+export const local = (z: number) => {
+  const site = SITES[siteAt(z)];
+  return site.side * (z - site.z);
+};
+export const inWorld = (site: number, { x, z, heading = 0 }: Point & { heading?: number }): Spot => {
+  const { z: middle, side } = SITES[site];
+  return { x, z: middle + side * z, heading: side > 0 ? heading : Math.PI - heading };
+};
 
 export const FIRE: Point = { x: 0, z: 0 };
 export const WELL: Point = { x: -6.5, z: -6.5 };
@@ -49,7 +70,8 @@ const RIVER_HALF_WIDTH = 5.5;
 export const WATER_LEVEL = -0.75;
 /** From the middle of the river to dry feet */
 export const SHORE = 7.35;
-export const riverX = (z: number) => -36 + 5 * Math.sin(z * 0.035) + 24 * Math.sin(z * 0.006);
+/** The middle of the river, anywhere in the world. */
+export const riverX = (z: number) => -36 + 5 * Math.sin(local(z) * 0.035) + 24 * Math.sin(local(z) * 0.006);
 
 /** The paths leading out of the village, from its edge to each place. */
 export const PATHS: Record<Exclude<Place, 'village_center'>, [Point, Point]> = {
@@ -66,7 +88,9 @@ const nearSegment = (x: number, z: number, [a, b]: [Point, Point]) => {
   return Math.hypot(x - a.x - dx * along, z - a.z - dz * along);
 };
 
-export const heightAt = (x: number, z: number) => {
+/** The height of the land, anywhere in the world. */
+export const heightAt = (x: number, worldZ: number) => {
+  const z = local(worldZ);
   const reach = Math.hypot(x, z);
   const north = -z / Math.max(reach, 1);
   const fromRiver = Math.abs(x - riverX(z));
@@ -169,8 +193,17 @@ export const talkSpot = (place: Place, meeting: number, index: number, count: nu
   const points = MEETING_POINTS[place] ?? MEETING_POINTS.village_center;
   const middle = points[meeting % points.length];
   const angle = 0.6 + meeting + (index / count) * 2 * Math.PI;
-  const reach = 0.62 + count * 0.06;
+  const reach = Math.max(0.62 + count * 0.06, count * 0.13);
   return facing(middle.x + Math.sin(angle) * reach, middle.z + Math.cos(angle) * reach, middle.x, middle.z);
+};
+
+/** The stones for the dead stand in a row north of the huts. */
+export const stoneOf = (index: number): Point => ({ x: -3.6 - (index % 6) * 1.25, z: -21 - Math.floor(index / 6) * 1.5 + 0.35 * Math.sin(index * 2.3) });
+/** Where people stand to remember them. */
+export const atTheStones = (index: number): Spot => {
+  const x = -2.6 - (index % 7) * 1.05;
+  const z = -18.6 + Math.floor(index / 7) * 0.95;
+  return facing(x, z, x * 0.8 - 1.2, -21.5);
 };
 
 const OBSTACLES: (Point & { radius: number })[] = [
@@ -249,4 +282,21 @@ const roundCorners = (points: Point[]) => {
     .slice(1, -1)
     .flatMap((corner, i) => [mix(points[i], corner, 0.75), mix(corner, points[i + 2], 0.25)]);
   return [points[0], ...inner, points[points.length - 1]];
+};
+
+/** Where the way to the neighbours leaves a place: southwards or northwards, as seen from its own middle. */
+export const GATES = [{ x: 0, z: HALFWAY }, { x: 1, z: -HALFWAY }];
+
+/** The way from a spot in one village to a spot in another, in the world. */
+export const journey = (fromSite: number, from: Point, toSite: number, to: Point): Point[] => {
+  const way: Point[] = [];
+  const step = Math.sign(toSite - fromSite);
+  // Between the first and the second place lies the south of both, between the second and the third the north.
+  const gate = (a: number, b: number) => GATES[Math.min(a, b) % 2];
+  for (let site = fromSite; ; site += step) {
+    const enters = site === fromSite ? from : gate(site - step, site);
+    const leaves = site === toSite ? to : gate(site, site + step);
+    way.push(...route(enters, leaves).map((point) => inWorld(site, point)));
+    if (site === toSite) return way;
+  }
 };

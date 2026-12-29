@@ -171,6 +171,22 @@
   color: #e2d8c5;
 }
 
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.places button {
+  font: 500 19px 'Alegreya', serif;
+  color: var(--muted-paper);
+}
+.places button[aria-pressed='true'] {
+  background: rgb(var(--ink) / 0.85);
+  color: var(--ember);
+}
+
 .person-panel,
 .chronicle {
   position: absolute;
@@ -420,4 +436,17 @@
   from {
     opacity: 0;
   }
+}
+.step {
+  display: block;
+  opacity: 0.7;
+}
+.step::before {
+  content: '○ ';
+}
+.step.done {
+  opacity: 1;
+}
+.step.done::before {
+  content: '● ';
 }

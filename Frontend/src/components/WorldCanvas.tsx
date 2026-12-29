@@ -4,13 +4,15 @@ import type { Live, World } from '@/world/World';
 interface Props {
   live: Live;
   selected: string | null;
+  /** The village to look at */
+  village: number;
   onSelect: (name: string | null) => void;
 }
 
 type Stage = 'building' | 'ready' | 'failed';
 
 /** The 3D world, filling its container. */
-export const WorldCanvas = ({ live, selected, onSelect }: Props) => {
+export const WorldCanvas = ({ live, selected, village, onSelect }: Props) => {
   const container = useRef<HTMLDivElement>(null);
   const [world, setWorld] = useState<World | null>(null);
   const [stage, setStage] = useState<Stage>('building');
@@ -57,7 +59,7 @@ export const WorldCanvas = ({ live, selected, onSelect }: Props) => {
     };
   }, [world, live]);
 
-  useEffect(() => world?.select(selected), [world, selected]);
+  useEffect(() => world?.select(selected, village), [world, selected, village]);
 
   return (
     <div ref={container} className="world-canvas">

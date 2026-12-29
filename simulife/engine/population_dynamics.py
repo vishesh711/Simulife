@@ -118,12 +118,10 @@ class PopulationDynamicsSystem:
         
         # Apply pressure effects
         if pressure_level == "abundant":
-            # Boost fertility and happiness
+            # Boost fertility
             for agent in agents:
                 if hasattr(agent, 'fertility'):
                     agent.fertility = min(1.0, agent.fertility + 0.05)
-                if hasattr(agent, 'life_satisfaction'):
-                    agent.life_satisfaction = min(1.0, agent.life_satisfaction + 0.1)
                     
         elif pressure_level == "strained":
             # Reduce fertility, increase stress
