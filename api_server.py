@@ -25,6 +25,7 @@ from simulife.engine.civilisation import DISCOVERIES
 from simulife.engine.daily_life import relationship_word
 from simulife.engine.dialogue_writer import AFTERMATH
 from simulife.engine.simulation_loop import SimulationEngine
+from simulife.engine.troubles import DAILY
 
 AGENT_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "agent_configs")
 MIN_DAY_SECONDS, MAX_DAY_SECONDS = 20, 900
@@ -259,6 +260,18 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
             }
             for one in engine.undertakings.open
         ],
+        "solutions": [
+            {**trick, "day": shown_day(trick["day"]), "question": DAILY[trick["id"]].question, "village": village.id}
+            for village in engine.settlements.villages
+            for trick in village.civilisation.tricks
+            if trick["day"] >= village.founded  # what they brought along is told where it was found out
+        ],
+        "unsolved": [describe_struggle(one) for one in engine.struggles.unsolved(engine)],
+        "beliefs": [
+            {"question": belief.question, "answer": belief.answer, "by": belief.by, "heldBy": belief.held_by}
+            for belief in engine.struggles.beliefs
+            if belief.held_by
+        ],
         "memorableDays": [
             {"day": shown_day(entry.day), "village": entry.village, "news": entry.news}
             for entry in engine.memorable_days.days
@@ -379,7 +392,14 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "emotion": agent.emotion,
         "emotionIntensity": round(agent.emotion_intensity * 100),
         "currentGoal": agent.current_goal or None,
-        "thought": plan.thought if plan else None,
+        "thought": (plan.thought if plan else "") or engine.struggles.thoughts.get(agent.name) or None,
+        "struggles": [describe_struggle(one) for one in engine.struggles.of(agent.name)],
+        "pastStruggles": [
+            describe_struggle(one) for one in engine.struggles.past if one.by == agent.name and one.attempts
+        ][-6:],
+        "believes": [belief.answer for belief in engine.struggles.believed_by(agent.name)],
+        "childWish": engine.households.describe_wish(agent, engine) or None,
+        "hut": engine.households.hut_of(agent, engine._living()),
         "calling": engine.specialization_system.title(agent.name) or None,
         "quarrels": [
             {"with": next(name for name in quarrel.people if name != agent.name), "over": quarrel.reason}
@@ -404,6 +424,29 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "keepsUp": [one.title for one in engine.institutions.active() if agent.name in one.members],
         "memoriesCount": len(agent.memory.memories),
         "recentMemories": [memory.content for memory in reversed(agent.memory.memories[-10:])],
+    }
+
+
+def describe_struggle(one: Any) -> Dict[str, Any]:
+    """What someone racks or racked their brains over, with everything they tried."""
+    return {
+        "kind": one.kind,
+        "question": one.question,
+        "because": one.because,
+        "by": one.by,
+        "village": one.village,
+        "since": shown_day(one.since),
+        "attempts": [
+            {"day": shown_day(attempt.day), "way": attempt.way, "came": attempt.came, "well": attempt.well}
+            for attempt in one.attempts
+        ],
+        "helper": one.helper,
+        "after": one.after,
+        "sworn": one.sworn,
+        "ended": None if one.ended is None else shown_day(one.ended),
+        "solved": one.solved,
+        "gaveUp": one.gave_up,
+        "answer": one.answer or None,
     }
 
 

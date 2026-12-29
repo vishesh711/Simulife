@@ -16,6 +16,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from .troubles import DAILY
+
 HOMES = 6  # places for homes around the fire
 HOME_PER_DAY = 0.12  # how much of a hut one good day of building gets done
 
@@ -230,6 +232,8 @@ REPLACED = {"water": "well"}
 
 
 class Civilisation:
+    tricks: Tuple[Dict[str, Any], ...] = ()  # {"id", "by", "way", "day"}: what made daily life easier, see troubles.py
+
     def __init__(self) -> None:
         self.effort: Dict[str, float] = {}
         self.known: List[Dict[str, Any]] = []  # {"id", "day", "by"}, oldest first
@@ -256,11 +260,17 @@ class Civilisation:
         gain = 1.0
         for found in self.known:
             gain *= DISCOVERIES[found["id"]].gains.get(kind, 1.0)
+        for trick in self.tricks:
+            gain *= DAILY[trick["id"]].gains.get(kind, 1.0)
         return gain
+
+    def find_trick(self, name: str, by: str, way: str, day: int) -> None:
+        self.tricks = (*self.tricks, {"id": name, "by": by, "way": way, "day": day})
 
     @property
     def warmth(self) -> float:
-        return sum(DISCOVERIES[found["id"]].warmth for found in self.known)
+        better = [DAILY[trick["id"]] for trick in self.tricks if not self.knows(DAILY[trick["id"]].until or "nothing")]
+        return sum(DISCOVERIES[found["id"]].warmth for found in self.known) + sum(trouble.warmth for trouble in better)
 
     @property
     def housing(self) -> float:
@@ -284,8 +294,12 @@ class Civilisation:
         ]
         return random.choice(ideas) if ideas else None
 
-    def learn_from_work(self, agents: List[Any], worked: Dict[str, List[str]], day: int) -> Optional[Dict[str, str]]:
-        """Everyone's work today brings ideas closer. Returns the discovery someone makes, at most one a day."""
+    def learn_from_work(
+        self, agents: List[Any], worked: Dict[str, List[str]], day: int, trying: Optional[Dict[str, str]] = None
+    ) -> Optional[Dict[str, str]]:
+        """Everyone's work today brings ideas closer, above all the work of those who are `trying` to make one
+        come true (name -> discovery). Returns the discovery someone makes, at most one a day."""
+        trying = trying or {}
         within_reach = self.within_reach()
         found = None
         for agent in random.sample(agents, len(agents)):
@@ -295,9 +309,10 @@ class Civilisation:
                 for name in within_reach:
                     if kind not in DISCOVERIES[name].work:
                         continue
-                    self.effort[name] = self.effort.get(name, 0) + insight(agent)
+                    self.effort[name] = self.effort.get(name, 0) + insight(agent) * (2 if trying.get(agent.name) == name else 1)
                     if found is None and self.effort[name] >= DISCOVERIES[name].effort:
-                        found = {"id": name, "by": agent.name}
+                        # Whoever tried for it today is the one who gets there.
+                        found = {"id": name, "by": next((who for who, what in trying.items() if what == name), agent.name)}
         if found is None:
             return None
         self.known.append({**found, "day": day})
@@ -316,6 +331,7 @@ class Civilisation:
         """What people take with them to a new place. Huts and the well stay behind."""
         other = Civilisation()
         other.known = [dict(found) for found in self.known if found["id"] != "well"]
+        other.tricks = self.tricks
         reachable = other.within_reach()
         other.effort = {name: effort * 0.6 for name, effort in self.effort.items() if name in reachable}
         return other
@@ -327,10 +343,11 @@ class Civilisation:
             self.homes = max(self.homes, 1.0)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"effort": self.effort, "known": self.known, "homes": self.homes}
+        return {"effort": self.effort, "known": self.known, "homes": self.homes, "tricks": list(self.tricks)}
 
     def restore(self, data: Dict[str, Any]) -> None:
         self.effort, self.known, self.homes = dict(data["effort"]), list(data["known"]), data["homes"]
+        self.tricks = tuple(data.get("tricks", ()))
 
 
 def insight(agent: Any) -> float:

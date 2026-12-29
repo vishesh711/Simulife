@@ -24,15 +24,22 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
     day = engine.world.current_day
     changes = {name: engine.character_system.changes_of(name) for name in engine._living()}
     callings = {name: engine.specialization_system.title(name) for name in engine._living()}
+    engine.struggles.think(engine, tries := engine.struggles.tries(engine))
     shared = {
+        "tries": tries,
+        "struggles": {name: engine.struggles.of(name) for name in engine._living()},
+        "minds": engine.struggles.notes(engine),
+        "beliefs": {name: [b.answer for b in engine.struggles.believed_by(name)] for name in engine._living()},
         "quarrels": list(engine.conflict_system.active_conflicts.values()),
         "turning_points": engine.character_system.at_turning_point(engine.agents, day),
         "callings": {name: calling for name, calling in callings.items() if calling},
         "changes": {name: f"{past[-1]['became']} since {past[-1]['because']}" for name, past in changes.items() if past},
         "purposes": {name: engine.purposes.text(name) for name in engine.purposes.found},
         "drawn_to": {name: list(PURPOSES[found.kind].work) for name, found in engine.purposes.found.items()},
-        "questions": engine.undertakings.questions(day),
-        "askings": engine.undertakings.askings(engine.agents),
+        "questions": {**engine.households.questions(engine), **engine.undertakings.questions(day)},
+        "askings": _one_each(
+            engine.undertakings.askings(engine.agents) + engine.households.askings(engine) + engine.struggles.askings(engine)
+        ),
     }
     several = len(engine.settlements.lived_in) > 1
     circumstances = {}
@@ -53,6 +60,16 @@ def morning(engine: Any) -> Dict[int, Circumstances]:
             neighbours=[_what_they_know(engine, village, other) for other in engine.settlements.lived_in if other is not village],
         )
     return circumstances
+
+
+def _one_each(askings: List[Any]) -> List[Any]:
+    """Nobody has two such talks on one day."""
+    busy, kept = set(), []
+    for asking in askings:
+        if not {asking.by, asking.other} & busy:
+            busy |= {asking.by, asking.other}
+            kept.append(asking)
+    return kept
 
 
 def _what_they_know(engine: Any, village: Any, other: Any) -> str:
@@ -84,10 +101,18 @@ def evening(engine: Any) -> Dict[str, List[Dict[str, Any]]]:
         "diplomacy_events": _be_neighbours(engine, day),
         "purpose_events": _live_for(engine, day),
     }
+    summary["struggle_events"] = _tell(engine, engine.struggles.evening(engine))
+    summary["household_events"] = _tell(engine, engine.households.evening(engine))
     _go_back_if_too_few(engine, day)
     _find_balance(engine)
     summary["milestone_events"] = _remember(engine, day)
     return summary
+
+
+def _tell(engine: Any, news: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    for event in news:
+        engine._announce(event["people"], event["type"], event["news"], event["importance"])
+    return news
 
 
 def _keep_up(engine: Any, day: int) -> List[Dict[str, Any]]:
@@ -103,7 +128,8 @@ def _undertake(engine: Any, day: int) -> List[Dict[str, Any]]:
         (asking.by, asking.other)
         for circumstances in life.all_circumstances.values()
         for asking in circumstances.askings
-        if any(talk.occasion == "asking" and {asking.by, asking.other} == set(talk.participants) for talk in life.conversations)
+        if not asking.about
+        and any(talk.occasion == "asking" and {asking.by, asking.other} == set(talk.participants) for talk in life.conversations)
     ]
     events = engine.undertakings.live_on(
         engine.agents,

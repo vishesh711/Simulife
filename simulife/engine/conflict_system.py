@@ -124,6 +124,18 @@ class ConflictSystem:
             return {**event, "type": "grudge", "news": "no longer speak a kind word to each other"}
         return None
 
+    def reconcile(self, quarrel: Quarrel, a: Any, b: Any) -> Dict[str, Any]:
+        """One of the two did something about it."""
+        self.active_conflicts.pop(pair(a.name, b.name), None)
+        self.stats["peace"] += 1
+        for agent, other in ((a, b), (b, a)):
+            agent.emotion, agent.emotion_intensity = "relieved", 0.5
+            agent.life_satisfaction = min(1.0, agent.life_satisfaction + 0.05)
+            agent.relationships[other.name] = step_bond(relationship(agent, other), "closer")
+            remember(agent, f"I made peace with {other.name}", 0.8, "relieved")
+        news = f"made peace because {a.name} took the first step"
+        return {"type": "peace", "people": [a.name, b.name], "reason": quarrel.reason, "helper": None, "news": news}
+
     @staticmethod
     def _helper(a: Any, b: Any, living: Any) -> Optional[Any]:
         """Someone close to both of them who has the patience for it."""

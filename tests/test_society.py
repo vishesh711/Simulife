@@ -163,7 +163,7 @@ def test_visits_bring_trade_teaching_and_a_promise(engine, monkeypatch):
     assert theron.guest_of == 0
     bond = engine.neighbours.bond(0, 1)
     there = [person(engine, name) for name in GROUP]
-    for _ in range(12):
+    for _ in range(40):
         fill_stores(engine)
         for agent in there:
             agent.personal_resources.update(food=0.2, materials=0.9, tools=0.9)
@@ -172,7 +172,7 @@ def test_visits_bring_trade_teaching_and_a_promise(engine, monkeypatch):
         assert average(there, "food") > before
         assert "trade" in {event["type"] for event in events}
         theron.guest_of = 0
-    assert bond.agreed is not None and bond.trades == 12
+    assert bond.agreed is not None and bond.trades == 40
     found = next(entry for entry in village.civilisation.known if entry["id"] == "bow")
     assert found["from"] == "the old village"
 

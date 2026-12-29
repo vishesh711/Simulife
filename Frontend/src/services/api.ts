@@ -48,10 +48,39 @@ export interface SimulationState {
   villages: VillageState[];
   /** What somebody wants to begin and is asking the others about */
   plans: { by: string; wish: string; why: string; along: string[]; leaving: boolean }[];
+  /** What made daily life easier, and who found it out */
+  solutions: { id: string; question: string; by: string; way: string; day: number; village: number }[];
+  /** What they try to find out, or have given up on */
+  unsolved: Struggle[];
+  /** Answers to questions nobody can settle */
+  beliefs: { question: string; answer: string; by: string; heldBy: string[] }[];
   /** What a village will tell its grandchildren about */
   memorableDays: { day: number; village: number; news: string }[];
   /** Stories, songs and things people made */
   works: { day: number; kind: string; subject: string; creator: string; lost: boolean }[];
+}
+
+/** Something a person racks or racked their brains over. */
+export interface Struggle {
+  /** "daily", "idea", "riddle", or a matter of the heart such as "love" */
+  kind: string;
+  /** Fits after "find out" */
+  question: string;
+  because: string;
+  by: string;
+  village: number;
+  since: number;
+  /** `way` fits after "tried", `came` after "but", or after "and" if it went well */
+  attempts: { day: number; way: string; came: string; well: boolean }[];
+  helper: string | null;
+  /** Who gave up on it before them */
+  after: string | null;
+  /** They will never give up */
+  sworn: boolean;
+  ended: number | null;
+  solved: boolean;
+  gaveUp: boolean;
+  answer: string | null;
 }
 
 export interface Civilisation {
@@ -116,8 +145,17 @@ export interface Agent {
   emotion: string;
   emotionIntensity: number;
   currentGoal: string | null;
-  /** What they thought this morning when they decided about their day */
+  /** What went through their head this morning */
   thought: string | null;
+  struggles: Struggle[];
+  /** The last ones that ended, the oldest first */
+  pastStruggles: Struggle[];
+  /** Fits after "believes that" */
+  believes: string[];
+  /** Such as "hopes for a child with Kara" */
+  childWish: string | null;
+  /** The hut they live in, or null for a tent */
+  hut: number | null;
   /** What the village knows them as, such as "hunter" */
   calling: string | null;
   quarrels: { with: string; over: string }[];

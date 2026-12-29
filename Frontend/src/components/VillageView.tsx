@@ -62,7 +62,7 @@ export const VillageView = () => {
 
   // Rebuilt only when people or their plans change, so polling does not disturb the scene.
   const known = state?.villages.map(({ civilisation }) => civilisation.discoveries.map(({ id }) => id).join()).join('|');
-  const names = agents?.map(({ name, village, guestOf }) => `${name} ${village} ${guestOf}`).join();
+  const names = agents?.map(({ name, village, guestOf, hut }) => `${name} ${village} ${guestOf} ${hut}`).join();
   const knows = useMemo(() => (known ?? '').split('|').map((ids) => new Set(ids.split(','))), [known]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents, knows) : null), [day, names, knows]);
@@ -113,6 +113,7 @@ export const VillageView = () => {
   };
 
   const found = civilisation.discoveries.find((discovery) => discovery.day === day!.day);
+  const solved = live.state.solutions.find((solution) => solution.day === day!.day && solution.village === place);
   const leaving = eventsQuery.data?.events.find((event) => event.type === 'founding' && event.day === day!.day);
   const begun = leaving && live.state.villages.find((village) => leaving.description.includes(`${village.name},`));
   const talks = live.day.talks
@@ -153,11 +154,18 @@ export const VillageView = () => {
           <p>{leaving.description}.</p>
           <p className="quiet">They set out in the morning.</p>
         </section>
-      ) : found && (
+      ) : found ? (
         <section className="panel discovery" aria-label="Discovery">
           <h2>{found.title}</h2>
           <p>{found.news}.</p>
           <p className="quiet">In our own history: {found.history}</p>
+        </section>
+      ) : solved && (
+        <section className="panel discovery" aria-label="Something solved">
+          <h2>{sentence(solved.question)}</h2>
+          <p>
+            {solved.by} found it out by {solved.way}.
+          </p>
         </section>
       )}
 

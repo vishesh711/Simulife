@@ -197,8 +197,11 @@ class LoveRomanceSystem:
         }
     
     def process_daily_romantic_development(self, agents: List[Any], current_day: int,
-                                           quarrels: Any = ()) -> List[Dict[str, Any]]:
-        """Process all romantic developments for a single day. Nobody promises to marry or marries in a quarrel."""
+                                           quarrels: Any = (), courting: Any = None) -> List[Dict[str, Any]]:
+        """Process all romantic developments for a single day. Nobody promises to marry or marries in a quarrel.
+        `courting` names those who did something for the one they love today. Without it, everyone in love does."""
+        self._courting = courting
+        self.last_deeds = {}
         events = []
         self._quarrelling = {frozenset(quarrel.people) for quarrel in quarrels}
         
@@ -228,6 +231,33 @@ class LoveRomanceSystem:
         self._update_romance_statistics(agents, current_day)
         
         return events
+    
+    last_deeds: Dict[str, bool] = {}  # who did something for the one they love today, and whether it went well
+    _courting: Any = None
+    
+    def loved_by(self, name: str) -> Optional[str]:
+        """Whom someone is in love with who does not love them back yet."""
+        return next((a.target_name for a in self.romantic_attractions.get(name, [])
+                     if a.status == RelationshipStatus.ATTRACTED), None)
+    
+    def longs_for(self, name: str, other: str) -> bool:
+        return self.loved_by(name) == other
+    
+    def let_go(self, name: str) -> None:
+        for attraction in self.romantic_attractions.get(name, []):
+            if attraction.status == RelationshipStatus.ATTRACTED:
+                attraction.status = RelationshipStatus.SEPARATED
+    
+    def separate(self, agent1: Any, agent2: Any, current_day: int) -> None:
+        """A couple parts. Both need time before they look at anyone else."""
+        for relationship_id, relationship in list(self.active_relationships.items()):
+            if {relationship.partner1, relationship.partner2} == {agent1.name, agent2.name}:
+                del self.active_relationships[relationship_id]
+        for agent, other in ((agent1, agent2), (agent2, agent1)):
+            agent.relationship_status = RelationshipStatus.SEPARATED
+            agent.romantic_partner = None
+            agent.relationships[other.name] = "acquaintance"
+            self.widowed_since[agent.name] = current_day
     
     def _in_quarrel(self, relationship: RomanticRelationship) -> bool:
         return frozenset((relationship.partner1, relationship.partner2)) in self._quarrelling
@@ -298,7 +328,7 @@ class LoveRomanceSystem:
                     
                     # Create memory
                     agent.memory.store_memory(
-                        f"I'm developing feelings for {target_agent.name}. There's something special about them that draws me in.",
+                        f"I cannot stop looking at {target_agent.name}",
                         importance=0.8,
                         emotion="romantic_attraction",
                         memory_type="romantic"
@@ -427,9 +457,10 @@ class LoveRomanceSystem:
                     target_agent = self._get_agent_by_name(agents, attraction.target_name)
                     if (not target_agent or not self._is_free(target_agent, current_day)
                             or not self._is_free(agent, current_day)
-                            or attraction.courtship_attempts >= self.courtship_patience):
+                            or (self._courting is None and attraction.courtship_attempts >= self.courtship_patience)):
                         attraction.status = RelationshipStatus.SEPARATED  # They let it go
-                    elif agent.whereabouts == target_agent.whereabouts:
+                    elif (agent.whereabouts == target_agent.whereabouts
+                          and (self._courting is None or agent.name in self._courting)):
                         
                         courtship_event = self._attempt_courtship_activity(
                             agent, target_agent, attraction, current_day
@@ -454,21 +485,14 @@ class LoveRomanceSystem:
         success_chance = base_success_chance + compatibility_bonus + personality_bonus
         
         # Attempt courtship
-        if random.random() < success_chance:
+        self.last_deeds[courting_agent.name] = random.random() < success_chance
+        if self.last_deeds[courting_agent.name]:
             # Successful courtship activity
             attraction.successful_interactions += 1
             attraction.courtship_attempts += 1
             
-            # Create positive memory for both agents
-            courting_agent.memory.store_memory(
-                f"I had a wonderful time with {target_agent.name} today. Our connection grows stronger.",
-                importance=0.7,
-                emotion="joy",
-                memory_type="romantic"
-            )
-            
             target_agent.memory.store_memory(
-                f"{courting_agent.name} made me feel special today. I'm starting to see them differently.",
+                f"{courting_agent.name} did something kind for me. I see them with other eyes",
                 importance=0.6,
                 emotion="happiness",
                 memory_type="romantic"
@@ -499,14 +523,6 @@ class LoveRomanceSystem:
             # Failed courtship attempt
             attraction.failed_interactions += 1
             attraction.courtship_attempts += 1
-            
-            # Create disappointed memory
-            courting_agent.memory.store_memory(
-                f"My attempt to connect with {target_agent.name} didn't go as hoped. Perhaps I need a different approach.",
-                importance=0.5,
-                emotion="disappointment",
-                memory_type="romantic"
-            )
             
             return {
                 "type": "failed_courtship",
@@ -883,14 +899,14 @@ class LoveRomanceSystem:
         
         # Create memories
         agent1.memory.store_memory(
-            f"Today I married {agent2.name}! This is the beginning of our life together as partners.",
+            f"Today I married {agent2.name}",
             importance=1.0,
             emotion="joy",
             memory_type="life_milestone"
         )
         
         agent2.memory.store_memory(
-            f"{agent1.name} and I are now married! I feel so happy and committed to our future together.",
+            f"Today I married {agent1.name}",
             importance=1.0,
             emotion="love",
             memory_type="life_milestone"

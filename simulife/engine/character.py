@@ -43,6 +43,10 @@ MARKS = {
     "parting": Mark(0.4, {"neuroticism": 0.02}, ("withdrawn", "bitter", "patient")),
     "disappointed": Mark(0.35, {"extraversion": -0.02, "agreeableness": -0.01}, ("bitter", "stubborn", "patient")),
     "together": Mark(0.25, {"extraversion": 0.02, "conscientiousness": 0.02}, ("loyal", "patient", "wise")),
+    "solved": Mark(0.35, {"conscientiousness": 0.03, "neuroticism": -0.02}, ("proud", "patient", "optimistic", "curious")),
+    "at_peace": Mark(0.4, {"neuroticism": -0.05}, ("patient", "wise", "gentle", "optimistic")),
+    "gave_up": Mark(0.2, {"conscientiousness": -0.02, "neuroticism": 0.02}, ("cautious", "bitter", "practical")),
+    "heartbreak": Mark(0.6, {"neuroticism": 0.05, "extraversion": -0.03}, ("withdrawn", "bitter", "empathetic", "stubborn")),
     "hunger": Mark(0.05, {"neuroticism": 0.004}, ("cautious", "practical", "suspicious")),
     "illness": Mark(0.05, {"neuroticism": 0.003, "extraversion": -0.002}, ("cautious", "brave", "gentle")),
 }

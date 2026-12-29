@@ -16,7 +16,7 @@ goals, moods, relationships, work and recent events.
 import math
 import random
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..agents.llm_integration import MockLLMProvider, ModelError, UnusableAnswer
@@ -24,6 +24,7 @@ from .civilisation import Civilisation
 from .decision_maker import DAYS_BETWEEN_AIMS, Plan, plan_day
 from .dialogue_writer import WrittenTalk, write_day
 from .settlements import Settlements
+from .troubles import in_first_person
 
 FAMILY = {"family", "sister", "brother", "mother", "father", "son", "daughter", "parent", "child", "sibling"}
 HOSTILE = {"rival", "enemy", "suspicious", "potential threat"}
@@ -219,6 +220,20 @@ class Gathering:
 
 
 @dataclass
+class Try:
+    """What someone tries out this afternoon, see struggles.py."""
+
+    way: str  # fits after "tries"
+    work: str
+    helper: Optional[str] = None
+    idea: Optional[str] = None  # the discovery it may lead to
+    first: str = ""  # what they had in mind, if a language model thought of something better
+
+    def __post_init__(self) -> None:
+        self.first = self.first or self.way
+
+
+@dataclass
 class Asking:
     """Someone who goes to another person today to win them for something."""
 
@@ -227,6 +242,7 @@ class Asking:
     topic: str
     spark: str
     words: str
+    about: str = ""  # "help" or "child", or "" for something they want to begin together
 
 
 @dataclass
@@ -243,6 +259,10 @@ class Circumstances:
     questions: Dict[str, str] = field(default_factory=dict)  # name -> what they have to make up their mind about
     askings: List[Asking] = field(default_factory=list)
     gatherings: List[Gathering] = field(default_factory=list)
+    tries: Dict[str, Try] = field(default_factory=dict)  # name -> what they try out today
+    struggles: Dict[str, List[Any]] = field(default_factory=dict)  # name -> what they rack their brains over
+    minds: Dict[str, str] = field(default_factory=dict)  # name -> the same in words, with what they believe
+    beliefs: Dict[str, List[str]] = field(default_factory=dict)  # name -> what they believe
     customs: List[str] = field(default_factory=list)  # what people here keep up together
     hears_of: Optional[List[int]] = None  # the villages whose news people here know, or None for all
     village: str = ""  # its name, once there is more than one
@@ -275,6 +295,7 @@ class DailyLife:
         self.reachable = True  # whether it answers at all
         self.plans: Dict[str, Plan] = {}  # what the model decided for the last day, by name
         self.plan_problem: Optional[str] = None  # why it did not decide that day
+        self.tried: Dict[str, Try] = {}  # what people tried out on the last day, by name
         self.aims_since: Dict[str, int] = {}  # when someone last found a new aim
         self.circumstances = Circumstances()  # of the village that is living its day
         self.all_circumstances: Dict[int, Circumstances] = {}  # by village
@@ -282,7 +303,7 @@ class DailyLife:
     def live_day(self, world: Any, agents: List[Any]) -> List[Dict[str, Any]]:
         """Play out one day in every village. Returns the conversations in the engine's interaction format."""
         self.activities, self.conversations, self.discoveries = [], [], []
-        self.plans, self.plan_problem = {}, None
+        self.plans, self.plan_problem, self.tried = {}, None, {}
         self.model, self.model_problem, self.reachable = None, None, True
         self.today = world.current_day
         people = [agent for agent in agents if agent.is_alive]
@@ -364,7 +385,9 @@ class DailyLife:
         for activity in self.activities:
             if activity.kind in WORK:
                 work.setdefault(activity.agent, []).append(activity.kind)
-        discovery = self.civilisation.learn_from_work(people, work, world.current_day)
+        here = {agent.name for agent in people}
+        trying = {name: tried.idea for name, tried in self.tried.items() if tried.idea and name in here}
+        discovery = self.civilisation.learn_from_work(people, work, world.current_day, trying)
         if discovery:
             self.discoveries.append({**discovery, "village": self.village})
             for agent in people:
@@ -390,25 +413,34 @@ class DailyLife:
         cold_ahead = world.season in ("autumn", "winter")
         busy: Counter = Counter()  # how many already do each kind of work
         decided = self._decided_work(people, hours == FIRST_WORK, stock, cold_ahead)
+        tries = self._start_to_try(people, stock) if hours == SECOND_WORK else {}
+        helped = {tried.helper: name for name, tried in tries.items() if tried.helper}
         for agent in random.sample(people, len(people)):
             if journeys and agent.name in journeys:
                 self._walk(agent, journeys[agent.name], hours, worked)
                 continue
             kind = (
                 "rest"
-                if agent.age < 6
+                if agent.age < 6 and agent.name not in tries
                 else decided.get(agent.name)
                 or self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead, busy)
             )
             work = WORK[kind]
             does, did = self.civilisation.manner(kind, work.does, work.did)
+            whom = agent.name if agent.name in tries else helped.get(agent.name)
+            if whom and self._possible(tries[whom].work, stock) and (whom == agent.name or self._can_work(agent)):
+                kind, way = tries[whom].work, tries[whom].way
+                work = WORK[kind]
+                does = f"tries {way}" if whom == agent.name else f"helps {whom} with {way}"
+                did = f"tried {way}" if whom == agent.name else f"helped {whom} with {way}"
             worked[agent.name] = kind
             busy[kind] += 1
             agent.location = work.location
             agent.energy = max(0.0, min(1.0, agent.energy + (0.15 if kind == "rest" else -0.12)))
             agent.last_action = f"{agent.name} {does}"
             agent.action_history = (agent.action_history + [agent.last_action])[-50:]
-            agent.memory.store_memory(f"I {did}", importance=0.3, emotion=agent.emotion, memory_type="experience")
+            if whom != agent.name:  # what came of a try is remembered in the evening
+                agent.memory.store_memory(f"I {did}", importance=0.3, emotion=agent.emotion, memory_type="experience")
 
             skill = max([skill_level(agent, name) for name in work.skills] or [0.5])
             for resource, amount in work.effects.items():
@@ -427,6 +459,21 @@ class DailyLife:
                         change_resource(person, resource, amount * 5 / max(5, len(people)))
 
             self._did(agent, kind, work.location, hours, f"{agent.name} {does}")
+
+    def _start_to_try(self, people: List[Any], stock: Dict[str, float]) -> Dict[str, Try]:
+        """Who tries something out this afternoon. When people go hungry or thirsty, it has to wait."""
+        if min(stock["food"], stock["water"]) < 0.3:
+            return {}
+        tries = {}
+        for agent in people:
+            tried, plan = self.circumstances.tries.get(agent.name), self.plans.get(agent.name)
+            if not tried or not (self._can_work(agent) or 5 <= agent.age < 6) or not self._possible(tried.work, stock):
+                continue
+            if plan and plan.tries:
+                tried = replace(tried, way=plan.tries)
+            tries[agent.name] = tried
+        self.tried.update(tries)
+        return tries
 
     def _did(
         self,
@@ -644,7 +691,9 @@ class DailyLife:
             if quarrel:
                 tone = "hostile"
             news = latest_event(world, self.circumstances.hears_of)
-            writer = Dialogue(world, people, worked, tone, self.civilisation, quarrel and quarrel.reason, news)
+            writer = Dialogue(
+                world, people, worked, tone, self.civilisation, quarrel and quarrel.reason, news, self.circumstances, self.tried
+            )
             topic, lines = writer.campfire() if group else writer.asking(asking) if asking else writer.pair()
         talk = Conversation(
             f"day{world.current_day}-talk{len(self.conversations) + 1}",
@@ -655,7 +704,7 @@ class DailyLife:
             tone=tone,
             lines=lines,
             village=self.village,
-            occasion=gathering.occasion if gathering else "asking" if asking else "",
+            occasion=gathering.occasion if gathering else (asking.about or "asking") if asking else "",
         )
         self.conversations.append(talk)
         for agent in people:
@@ -815,7 +864,11 @@ class Dialogue:
         civilisation: Optional[Civilisation] = None,
         quarrel: Optional[str] = None,
         news: Optional[str] = None,
+        circumstances: Optional[Circumstances] = None,
+        tried: Optional[Dict[str, Try]] = None,
     ):
+        self.circumstances = circumstances or Circumstances()
+        self.tried = tried or {}  # what they have tried out today
         self.news = news  # the latest thing people here have heard
         self.civilisation = civilisation or Civilisation()
         self.world, self.people, self.worked, self.tone = world, people, worked, tone
@@ -835,6 +888,10 @@ class Dialogue:
             topics = [self._quarrel]
         if self.tone != "hostile" and self.civilisation.hunch([self.worked[a.name]]):
             topics += [self._hunch] * 2
+        if self.tone != "hostile" and self._on_their_mind(a):
+            topics += [self._struggle] * 4
+        if self.tone != "hostile" and self.circumstances.beliefs.get(a.name):
+            topics.append(self._belief)
         if min(a.health, b.health) < 0.5:
             topics = [self._health] * 2 + topics
         if self._latest_event():
@@ -862,6 +919,10 @@ class Dialogue:
             f"I {self._did(second)} today. My legs feel it.",
             f"I {self._did(second)}. I could eat all of this myself.",
         )
+        trier = next((agent for agent in others if agent.name in self.tried), None)
+        if trier:
+            self.say(host, f"{trier.name}, what were you doing out there today?", f"And you, {trier.name}? I saw you with your sleeves rolled up.")
+            self.say(trier, f"I tried {self.tried[trier.name].way}. Do not ask.", f"I tried {self.tried[trier.name].way}. We will see.")
         event = self._latest_event()
         if event:
             topic = "recent events"
@@ -939,6 +1000,50 @@ class Dialogue:
         self.say(a, "Maybe it is foolish. I will try it anyway.", "Give me a few more days. You will see.")
         return "a strange idea"
 
+    def _on_their_mind(self, agent: Any) -> Optional[Any]:
+        """What someone would talk about. Not whom they love, or whom they cannot stand."""
+        open_ones = self.circumstances.struggles.get(agent.name, [])
+        return next((one for one in open_ones if one.kind not in ("love", "peace", "friend")), None)
+
+    def _struggle(self, a: Any, b: Any) -> str:
+        """Somebody racks their brains, and the other has an opinion about that."""
+        one = self._on_their_mind(a)
+        question = in_first_person(one.question)
+        last = one.attempts[-1] if one.attempts else None
+        if one.kind == "grief":
+            self.say(a, f"I still turn around when I hear steps. Then I remember that {one.about} is gone.", f"Tell me something about {one.about}. Anything.")
+            self.say(b, "I miss them too.", "It does not get smaller. We get bigger around it, they say.")
+            self.say(a, "Stay a little.", "Nobody else says the name any more.")
+            return f"{one.about}, who is gone"
+        if last is None:
+            self.say(a, f"Do you ever wonder {question}?", f"Something will not leave me alone: {question}.")
+        elif last.well:
+            self.say(a, f"I tried {last.way}, and {last.came}.")
+        else:
+            self.say(a, f"I tried {last.way}, but {last.came}.")
+        doubting = {"practical", "suspicious", "bitter", "cautious", "proud"} & set(b.traits)
+        if one.kind == "riddle":
+            known = self.circumstances.beliefs.get(b.name, [])
+            self.say(b, *(["Nobody knows that. Eat."] if doubting else ["I used to ask that too.", "What do you think it is?"]))
+            self.say(a, "But somebody has to know.", "I will keep asking.")
+            if known:
+                self.say(b, f"I tell you what I believe. {known[-1][:1].upper()}{known[-1][1:]}.")
+        elif doubting:
+            self.say(b, "And if it cannot be done?", "Others have tried that before you, you know.", "Leave it. You look tired.")
+            self.say(a, "Then at least I know." if not one.sworn else "I will not leave it. Not ever.", "Maybe you are right. Maybe not.")
+        else:
+            self.say(b, "Then you know one way that is wrong. That is something.", "Show me tomorrow. Four eyes see more.", "Do not stop now. You are close.")
+            self.say(a, "You really think so?", "One more try, then. For you.", "I needed to hear that.")
+        return question
+
+    def _belief(self, a: Any, b: Any) -> str:
+        belief = random.choice(self.circumstances.beliefs[a.name])
+        self.say(a, f"I am sure of it now. {belief[:1].upper()}{belief[1:]}.")
+        others = [other for other in self.circumstances.beliefs.get(b.name, []) if other != belief]
+        self.say(b, *([f"No. {others[0][:1].upper()}{others[0][1:]}."] if others and random.random() < 0.5 else ["How can you know that?", "I like that. I hope you are right.", *self._opinion(b, "hopes")]))
+        self.say(a, "Think about it when you cannot sleep.", "You do not have to believe me.")
+        return "what they believe"
+
     def _quarrel(self, a: Any, b: Any) -> str:
         self.say(
             a, f"It is still about {self.quarrel}, is it not?", f"I have not forgotten. You know what I mean, {b.name}."
@@ -989,6 +1094,16 @@ class Dialogue:
         a, b = sorted(self.people, key=lambda agent: agent.name != asking.by)
         self.say(a, f"{b.name}, walk a few steps with me. Not here.", f"{b.name}, I have to ask you something.")
         self.say(a, asking.words)
+        if asking.about == "help":
+            self.say(b, "You? Asking me? Then it must be hard.", "Show me what you have so far.", "Two heads, then. Let me see it.")
+            self.say(a, "Do not laugh when you see it.", "I would not ask if I knew what else to do.")
+            self.say(b, "I will come and look.", "Tomorrow, when the light is good.")
+            return asking.topic, self.lines
+        if asking.about == "child":
+            self.say(b, "I am not sure I would be good at it.", "Now? With everything there is to do?", "I have thought about it too. It frightens me.")
+            self.say(a, "It frightens me as well.", "I do not need an answer today.")
+            self.say(b, "Hold my hand and let me think.", "Ask me again when the days are longer.")
+            return asking.topic, self.lines
         self.say(b, *self._opinion(b, "hopes"))
         self.say(a, "You do not have to answer now.", "Sleep on it. But think about it, will you?")
         self.say(b, "I will tell you tomorrow.", "Give me the night.", "That is not a small thing you ask.")
