@@ -8,7 +8,7 @@ to the children.
 
 import random
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Collection, Dict, List, Optional
 
 LISTENING_AGE = 6
 DAYS_TO_REMEMBER = 90  # what happened longer ago is no subject for something new
@@ -36,6 +36,7 @@ SUBJECTS = {
     "arrival": "the day {0} came over the mountains",
     "death": "the life of {0}",
     "grudge": "the quarrel of {0} and {1}",
+    "founding": "the morning {0} left to start a new village",
 }
 TIMELESS = ["the great herds", "the first snow", "the night sky", "the hunt", "the river in flood", "the old ones"]
 
@@ -55,21 +56,28 @@ class CulturalArtifactSystem:
         self.artifacts: Dict[str, Artifact] = {}
 
     def process_daily_artifacts(
-        self, agents: List[Any], current_day: int, activities: List[Any], events: List[Any], known: List[str]
+        self, agents: List[Any], current_day: int, activities: List[Any], events: List[Any],
+        known: Dict[int, List[str]], remembered: Dict[int, List[str]],
     ) -> List[Dict[str, Any]]:
-        """Returns what was made, and what was lost with the last one who knew it."""
+        """`known` and `remembered` hold the discoveries and memorable days of each village. Returns what was made, and what was lost with the last one who knew it."""
         living = {agent.name: agent for agent in agents if agent.is_alive}
         listeners = [agent for agent in living.values() if agent.age >= LISTENING_AGE]
         news = []
         for activity in activities:
             maker = living.get(activity.agent)
             if maker and activity.kind in MAKING and random.random() < self._inspiration(maker, activity.kind):
-                made = self._make(maker, activity.kind, current_day, events, known)
+                made = self._make(
+                    maker, activity.kind, current_day, events,
+                    known.get(maker.whereabouts, []), remembered.get(maker.village, []),
+                )
                 if made:
                     news.append({"type": "made", "agent": maker.name, "news": made})
                     for agent in listeners:
+                        if agent.whereabouts != maker.whereabouts:
+                            continue
                         agent.life_satisfaction = min(1.0, agent.life_satisfaction + 0.01)
-        self._tell_by_the_fire(listeners)
+        for village in sorted({agent.whereabouts for agent in listeners}):
+            self._tell_by_the_fire([agent for agent in listeners if agent.whereabouts == village])
 
         for artifact in self.artifacts.values():
             if artifact.kind in ALIVE and not artifact.lost and not any(name in living for name in artifact.known_by):
@@ -83,11 +91,13 @@ class CulturalArtifactSystem:
         skill = max(maker.skills.get(name, 0) for name in SKILL[kind])
         return 0.012 * skill * (0.4 + maker.personality_scores.get("openness", 0.5)) if skill >= 0.4 else 0.0
 
-    def _make(self, maker: Any, work: str, day: int, events: List[Any], known: List[str]) -> Optional[str]:
+    def _make(self, maker: Any, work: str, day: int, events: List[Any], known: List[str],
+              remembered: List[str]) -> Optional[str]:
         taken = {(artifact.kind, artifact.subject) for artifact in self.artifacts.values()}
         lately = [event for event in events if event.participants and event.day >= day - DAYS_TO_REMEMBER]
         recent = [SUBJECTS[e.event_type].format(*e.participants, "") for e in lately if e.event_type in SUBJECTS]
         recent += [f"how {event.description}" for event in lately if event.event_type == "discovery"]
+        recent += remembered[-3:]
         kind, _, words = random.choice([way for way in MAKING[work] if way[1] is None or way[1] in known])
         subjects = [subject for subject in recent + TIMELESS if (kind, subject) not in taken]
         if not subjects:
@@ -115,9 +125,10 @@ class CulturalArtifactSystem:
                         memory_type="experience",
                     )
 
-    def told(self, limit: int = 3) -> List[str]:
-        """The latest stories and songs that are still alive."""
-        return [title(a) for a in self.artifacts.values() if a.kind in ALIVE and not a.lost][-limit:]
+    def told(self, limit: int = 3, by: Optional[Collection[str]] = None) -> List[str]:
+        """The latest stories and songs that are still alive, or those that one of `by` knows."""
+        alive = [a for a in self.artifacts.values() if a.kind in ALIVE and not a.lost]
+        return [title(a) for a in alive if by is None or any(name in by for name in a.known_by)][-limit:]
 
 
 def title(artifact: Artifact) -> str:

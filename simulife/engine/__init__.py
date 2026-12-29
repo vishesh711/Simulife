@@ -33,12 +33,9 @@ from .population_pressure_system import PopulationPressureSystem, PopulationPres
 from .generational_culture_system import GenerationalCultureSystem, CultureType, TransmissionType, CulturalEvolution, CulturalElement, GenerationData
 
 # Phase 8: Emergent Phenomena Systems
-from .social_institutions_system import SocialInstitutionsSystem, InstitutionType, GovernanceType, InstitutionStatus, SocialInstitution, InstitutionalCrisis
 from .economic_emergence_system import EconomicEmergenceSystem, MarketType, CurrencyType, EconomicRole, TradeGoodCategory, TradeGood, MarketPlace, TradeRoute, EconomicAgent
 from .cultural_movements_system import CulturalMovementsSystem, MovementType, MovementStage, BeliefIntensity, PropagationMethod, CulturalBelief, CulturalMovement, CulturalConflict
-from .civilizational_milestones_system import CivilizationalMilestonesSystem, MilestoneCategory, MilestoneSignificance, MilestoneStatus, CivilizationalMilestone, MilestoneProgression
 from .crisis_response_system import CrisisResponseSystem, CrisisType, CrisisSeverity, ResponsePhase, ResponseStrategy, ResponseEffectiveness, SocietalCrisis, CrisisResponse, ResilienceCapacity
-from .inter_group_diplomacy_system import InterGroupDiplomacySystem, DiplomaticStatus, TreatyType, NegotiationPhase, DiplomaticAction, DiplomaticRelation, DiplomaticTreaty, DiplomaticNegotiation, DiplomaticAgent
 
 # Phase 9: Advanced AI & Meta-Cognition Systems
 from .self_awareness_system import SelfAwarenessSystem, IdentityAspect, SelfReflectionType, ConsciousnessLevel, IdentityComponent, SelfReflection, IdentityCrisis, SelfModel
@@ -47,12 +44,19 @@ from .consciousness_metrics_system import ConsciousnessMetricsSystem, Consciousn
 
 # Phase 10: Deep Human Emotions & Life Purpose Systems
 from .love_romance_system import LoveRomanceSystem, RelationshipStatus, CourtshipStyle, LoveLanguage, RomanticAttraction, RomanticRelationship, MarriageEvent
-from .life_purpose_system import LifePurposeSystem, PurposeCategory, PurposeStage, LifePurpose, ExistentialMoment, MentorshipRelation
 from .family_bonds_system import DeepFamilyBondsSystem, FamilyRole, BondType, TraditionType, FamilyBond, FamilyTradition, WisdomTransmission
 from .emotional_complexity_system import EmotionalComplexitySystem, EmotionType, ComplexEmotionType, EmotionalState, EmotionalGrowthEvent, EmpathyEvent
 
 # How far the village has come
 from .phases import Phase, Phases
+
+# What people make of their lives together
+from .settlements import Settlements, Village
+from .undertakings import Undertaking, Undertakings
+from .institutions import Institution, Institutions
+from .neighbours import Neighbours
+from .purposes import Purpose, Purposes
+from .memorable_days import MemorableDay, MemorableDays
 
 __all__ = [
     'SimulationEngine',
@@ -114,12 +118,6 @@ __all__ = [
     'CulturalElement',
     'GenerationData',
     # Phase 8 Systems
-    'SocialInstitutionsSystem',
-    'InstitutionType',
-    'GovernanceType',
-    'InstitutionStatus',
-    'SocialInstitution',
-    'InstitutionalCrisis',
     'EconomicEmergenceSystem',
     'MarketType',
     'CurrencyType',
@@ -137,12 +135,6 @@ __all__ = [
     'CulturalBelief',
     'CulturalMovement',
     'CulturalConflict',
-    'CivilizationalMilestonesSystem',
-    'MilestoneCategory',
-    'MilestoneSignificance',
-    'MilestoneStatus',
-    'CivilizationalMilestone',
-    'MilestoneProgression',
     'CrisisResponseSystem',
     'CrisisType',
     'CrisisSeverity',
@@ -152,15 +144,6 @@ __all__ = [
     'SocietalCrisis',
     'CrisisResponse',
     'ResilienceCapacity',
-    'InterGroupDiplomacySystem',
-    'DiplomaticStatus',
-    'TreatyType',
-    'NegotiationPhase',
-    'DiplomaticAction',
-    'DiplomaticRelation',
-    'DiplomaticTreaty',
-    'DiplomaticNegotiation',
-    'DiplomaticAgent',
     # Phase 9 Systems
     'SelfAwarenessSystem',
     'IdentityAspect',
@@ -194,11 +177,6 @@ __all__ = [
     'RomanticAttraction',
     'RomanticRelationship',
     'MarriageEvent',
-    'LifePurposeSystem',
-    'PurposeCategory',
-    'PurposeStage',
-    'LifePurpose',
-    'MentorshipRelation',
     'DeepFamilyBondsSystem',
     'FamilyRole',
     'BondType',
@@ -214,5 +192,8 @@ __all__ = [
     'EmpathyEvent',
     # How far the village has come
     'Phase',
-    'Phases'
+    'Phases',
+    # What people make of their lives together
+    'Settlements', 'Village', 'Undertakings', 'Undertaking', 'Institutions', 'Institution',
+    'Neighbours', 'Purposes', 'Purpose', 'MemorableDays', 'MemorableDay',
 ]

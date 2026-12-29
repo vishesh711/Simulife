@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, PEN, riverX, SEAT_HEIGHT, SHORE, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
+import { BENCH, CART, FIELD, FIRE, FIRE_SEATS, FURNACE, heightAt, HIDE_RACK, HUTS, KILN, LAW_STONE, PEN, riverX, SEAT_HEIGHT, SHORE, stoneOf, STUMP, TABLE, WATER_LEVEL, WELL, WORK_SPOTS } from './layout';
 import { seededRandom } from './noise';
-import { NOISE_GLSL } from './terrain';
+import { moveTo, NOISE_GLSL } from './terrain';
 
 const random = seededRandom(3);
 
@@ -84,7 +84,16 @@ const boulder = (size: number, x: number, y: number, z: number) => {
 export interface Progress {
   knows: ReadonlySet<string>;
   homes: number;
+  /** For how many of the dead they raised a stone */
+  stones: number;
+  /** Whether nobody lives there any more */
+  abandoned: boolean;
 }
+
+const MOST_STONES = 18;
+/** Every place has its own clay and its own reeds. */
+const CLAY = ['#f3e7d2', '#e0a987', '#c9cdbd'];
+const REED = ['#e6d6b4', '#b9ab92', '#e0c08a'];
 
 /** Tents and later homes, the fire, workplaces, field, pen and everything else people add. */
 export class Village extends THREE.Group {
@@ -92,25 +101,29 @@ export class Village extends THREE.Group {
   private readonly stages: { group: THREE.Group; shown: (progress: Progress) => boolean }[] = [];
   private site: THREE.Object3D = this;
   private readonly goats: THREE.Group[] = [];
+  private abandoned = false;
   private readonly fire: Fire;
   private readonly windows = new THREE.MeshStandardMaterial({ color: '#2a1c10', emissive: '#ffa54a', emissiveIntensity: 0, roughness: 1 });
-  private readonly thatch = standard(straw(), '#e6d6b4', 3);
+  private readonly thatch: THREE.MeshStandardMaterial;
   private readonly wood = standard(timber(), '#ffffff', 2);
-  private readonly wall = standard(clay(), '#f3e7d2', 1.5);
+  private readonly wall: THREE.MeshStandardMaterial;
   private readonly stone = standard(clay(), '#7f8288', 2);
   private readonly hide = standard(hide(), '#ffffff', 1.5);
   private readonly pot = standard(clay(), '#a87a5c', 1);
   private readonly embers = new THREE.MeshStandardMaterial({ color: '#2a0d04', emissive: '#ff7a2a', emissiveIntensity: 0.5, roughness: 1 });
   private readonly dark = new THREE.MeshStandardMaterial({ color: '#120c07', roughness: 1 });
 
-  constructor() {
+  constructor(private readonly place: number) {
     super();
+    this.thatch = standard(straw(), REED[place], 3);
+    this.wall = standard(clay(), CLAY[place], 1.5);
+    moveTo(this, place);
     this.fire = new Fire();
-    this.add(this.fire);
+    this.stage(({ abandoned }) => !abandoned, () => this.site.add(this.fire));
     this.hide.side = THREE.DoubleSide;
     HUTS.forEach((hut, index) => {
       this.stage(({ homes }) => homes > index, () => this.buildHut(hut.x, hut.z, hut.heading, hut.radius));
-      this.stage(({ homes }) => homes <= index, () => this.buildTent(hut.x, hut.z, hut.heading));
+      this.stage(({ homes, abandoned }) => homes <= index && !abandoned, () => this.buildTent(hut.x, hut.z, hut.heading));
     });
     this.buildFireplace();
     this.buildWoodpile();
@@ -128,10 +141,12 @@ export class Village extends THREE.Group {
     this.stage(({ knows }) => knows.has('wheel'), () => this.buildCart());
     this.stage(({ knows }) => knows.has('writing'), () => this.buildTable());
     this.stage(({ knows }) => knows.has('laws'), () => this.buildLawStone());
+    for (let i = 0; i < MOST_STONES; i++) this.stage(({ stones }) => stones > i, () => this.raiseStone(i));
   }
 
   show(progress: Progress) {
     for (const { group, shown } of this.stages) group.visible = shown(progress);
+    this.abandoned = progress.abandoned;
   }
 
   private stage(shown: (progress: Progress) => boolean, build: () => void) {
@@ -143,8 +158,10 @@ export class Village extends THREE.Group {
     this.site = this;
   }
 
+  /** Returns how brightly the fire burns. */
   update(time: number, darkness: number, wind: number) {
-    this.fire.update(time, darkness, wind);
+    if (this.abandoned) darkness = 0;
+    const glow = this.fire.update(time, darkness, wind);
     this.embers.emissiveIntensity = 0.35 + 1.2 * darkness + 0.2 * Math.sin(time * 5) * Math.sin(time * 2.3);
     this.goats.forEach((goat, index) => {
       // Heads go down to graze and up to look around.
@@ -152,10 +169,11 @@ export class Village extends THREE.Group {
       goat.children[1].rotation.x = 0.15 + 1.15 * graze + 0.05 * Math.sin(time * 6 + index) * graze;
     });
     this.windows.emissiveIntensity = darkness * (1.5 + 0.2 * Math.sin(time * 7) * Math.sin(time * 3.1));
+    return this.abandoned ? 0 : glow;
   }
 
   setSnow(snow: number) {
-    this.thatch.color.set('#e6d6b4').lerp(new THREE.Color('#aab2bf'), snow * 0.8);
+    this.thatch.color.set(REED[this.place]).lerp(new THREE.Color('#aab2bf'), snow * 0.8);
     this.thatch.map = snow > 0.9 ? null : (this.thatch.bumpMap as THREE.Texture);
     this.thatch.needsUpdate = true;
   }
@@ -413,6 +431,13 @@ export class Village extends THREE.Group {
     this.put(parts, this.wood, cart);
   }
 
+  /** One stone for somebody who died, no two alike. */
+  private raiseStone(index: number) {
+    const { x, z } = stoneOf(index);
+    const stone = boulder(1, 0, 0, 0).scale(0.3 + 0.08 * Math.sin(index * 5), 0.62 + 0.2 * Math.sin(index * 3 + 1), 0.17);
+    this.put([stone.rotateZ(0.09 * Math.sin(index * 7)).rotateY(0.25 * Math.sin(index * 4)).translate(x, heightAt(x, z) + 0.3, z)], this.stone);
+  }
+
   private buildLawStone() {
     const ground = heightAt(LAW_STONE.x, LAW_STONE.z);
     const angle = Math.atan2(-LAW_STONE.x, -LAW_STONE.z);
@@ -507,7 +532,7 @@ export class Village extends THREE.Group {
     }
     for (let i = 0; i < 60; i++) {
       const x = (random() - 0.5) * 70;
-      const z = -48 - random() * 45;
+      const z = -48 - random() * 34;
       const size = 0.3 + random() ** 2 * 2;
       if (Math.abs(x - riverX(z)) > 9) rocks.push(boulder(size, x, heightAt(x, z) + size * 0.1, z));
     }
@@ -555,15 +580,12 @@ const SPARKS = 46;
 
 /** Flames, smoke and the light they throw. */
 class Fire extends THREE.Group {
-  private readonly light = new THREE.PointLight('#ff9d55', 0, 26, 1.7);
   private readonly uniforms = { uTime: { value: 0 }, uWind: { value: 0 }, uDark: { value: 0 } };
 
   constructor() {
     super();
     const ground = heightAt(FIRE.x, FIRE.z);
     this.position.set(FIRE.x, ground, FIRE.z);
-    this.light.position.y = 1.1;
-    this.add(this.light);
 
     const flame = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -636,6 +658,6 @@ class Fire extends THREE.Group {
     this.uniforms.uWind.value = wind;
     this.uniforms.uDark.value = darkness;
     const flicker = 1 + 0.16 * Math.sin(time * 11) + 0.12 * Math.sin(time * 17.3 + 1) + 0.08 * Math.sin(time * 29);
-    this.light.intensity = (4 + 40 * darkness) * flicker;
+    return (4 + 40 * darkness) * flicker;
   }
 }

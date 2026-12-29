@@ -21,6 +21,7 @@ class WorldEvent:
     location: str
     importance: float
     consequences: List[str]
+    village: Optional[int] = None  # where it happened, or None if it concerns everyone
 
 
 class WorldState:
@@ -174,7 +175,8 @@ class WorldState:
         self.event_counter += 1
 
     def add_agent_event(self, agent_names: List[str], event_type: str, 
-                       description: str, location: str, importance: float = 0.5) -> WorldEvent:
+                       description: str, location: str, importance: float = 0.5,
+                       village: Optional[int] = None) -> WorldEvent:
         """Add an event involving specific agents."""
         event = WorldEvent(
             event_id=f"agent_event_{self.event_counter}",
@@ -184,7 +186,8 @@ class WorldState:
             participants=agent_names,
             location=location,
             importance=importance,
-            consequences=[]
+            consequences=[],
+            village=village
         )
         
         self.events.append(event)

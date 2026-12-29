@@ -31,6 +31,8 @@ const clockTime = (hour: number) => {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 };
 
+const sentence = (text: string) => text[0].toUpperCase() + text.slice(1);
+
 /** Re-renders a few times a second, for the clock and the words being said. */
 const useTicks = () => {
   const [, tick] = useState(0);
@@ -43,6 +45,7 @@ const useTicks = () => {
 /** The living village, full screen, with a few quiet controls on top. */
 export const VillageView = () => {
   const [selected, setSelected] = useState<string | null>(null);
+  const [watched, setWatched] = useState(0);
   const [book, setBook] = useState<'chronicle' | 'worlds' | null>(null);
   const simulationQuery = useSimulationState();
   const agentsQuery = useAgents();
@@ -58,17 +61,18 @@ export const VillageView = () => {
   const day = dayQuery.data;
 
   // Rebuilt only when people or their plans change, so polling does not disturb the scene.
-  const known = state?.civilisation.discoveries.map(({ id }) => id).join();
-  const names = agents?.map((agent) => agent.name).join();
+  const known = state?.villages.map(({ civilisation }) => civilisation.discoveries.map(({ id }) => id).join()).join('|');
+  const names = agents?.map(({ name, village, guestOf }) => `${name} ${village} ${guestOf}`).join();
+  const knows = useMemo(() => (known ?? '').split('|').map((ids) => new Set(ids.split(','))), [known]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents, new Set(known?.split(','))) : null), [day, names, known]);
+  const liveDay = useMemo(() => (day && agents ? new LiveDay(day, agents, knows) : null), [day, names, knows]);
   const hour = useCallback(
     () => (state && day ? liveHour(state, day.day, receivedAt) : 0),
     [state, day, receivedAt]
   );
   const live = useMemo<Live | null>(
-    () => (state && agents && liveDay ? { state, agents, day: liveDay, hour } : null),
-    [state, agents, liveDay, hour]
+    () => (state && agents && liveDay ? { state, agents, day: liveDay, hour, knows } : null),
+    [state, agents, liveDay, hour, knows]
   );
 
   const error = simulationQuery.error ?? agentsQuery.error ?? dayQuery.error;
@@ -95,21 +99,31 @@ export const VillageView = () => {
   const notBegun = live.state.day === 0;
   const extinct = live.state.population === 0;
   const person = live.agents.find((agent) => agent.name === selected);
+  const villages = live.state.villages.filter((village) => !village.abandoned);
+  // Whoever is followed takes the view along when they walk to another village.
+  const whereabouts = (name: string) => live.day.at(name, now)?.village ?? 0;
+  const place = person ? whereabouts(person.name) : villages.some(({ id }) => id === watched) ? watched : 0;
+  const { civilisation, name: placeName } = live.state.villages[place];
   const doing = (name: string) => live.day.at(name, now)?.text ?? '';
   const select = (name: string | null) => {
+    // Afterwards one is where this person was.
+    if (person || name) setWatched(whereabouts(name ?? person!.name));
     setSelected(name);
     if (name) setBook(null);
   };
 
-  const found = live.state.civilisation.discoveries.find((discovery) => discovery.day === day!.day);
+  const found = civilisation.discoveries.find((discovery) => discovery.day === day!.day);
+  const leaving = eventsQuery.data?.events.find((event) => event.type === 'founding' && event.day === day!.day);
+  const begun = leaving && live.state.villages.find((village) => leaving.description.includes(`${village.name},`));
   const talks = live.day.talks
+    .filter((talk) => talk.village === place)
     .map((talk) => ({ talk, line: LiveDay.lineAt(talk, now) }))
     .filter(({ line }) => line >= 0);
   const heard = person ? talks.find(({ talk }) => talk.participants.includes(person.name)) : talks[0];
 
   return (
     <main className="village">
-      <WorldCanvas live={live} selected={selected} onSelect={select} />
+      <WorldCanvas live={live} selected={selected} village={place} onSelect={select} />
 
       <div className="when">
         <h1>{notBegun ? 'SimuLife' : `Day ${day!.day}`}</h1>
@@ -119,7 +133,7 @@ export const VillageView = () => {
         <p>
           {live.state.season}, {live.state.weather}
         </p>
-        <p className="age">{live.state.civilisation.age}</p>
+        <p className="age">{villages.length > 1 ? `${sentence(placeName)}, ${civilisation.age}` : civilisation.age}</p>
         {error && <p className="failure">Connection lost. Trying again…</p>}
         {live.state.saveProblem && <p className="failure">{live.state.saveProblem}</p>}
         {live.state.dialogue.problem ? (
@@ -133,7 +147,13 @@ export const VillageView = () => {
         )}
       </div>
 
-      {found && (
+      {begun && leaving ? (
+        <section className="panel discovery" aria-label="A new village">
+          <h2>{begun.name}</h2>
+          <p>{leaving.description}.</p>
+          <p className="quiet">They set out in the morning.</p>
+        </section>
+      ) : found && (
         <section className="panel discovery" aria-label="Discovery">
           <h2>{found.title}</h2>
           <p>{found.news}.</p>
@@ -144,7 +164,7 @@ export const VillageView = () => {
       {heard && (
         <section className="panel talk" aria-label="Conversation" aria-live="off">
           <p className="quiet">
-            {heard.talk.location === 'campfire' ? 'By the fire' : heard.talk.participants.join(' and ')}
+            {heard.talk.location === 'campfire' ? 'By the fire' : heard.talk.participants.length > 3 ? `${sentence(heard.talk.topic)}` : heard.talk.participants.join(' and ')}
           </p>
           {heard.talk.lines.slice(Math.max(0, heard.line - 2), heard.line + 1).map((line, index, shown) => (
             <p key={`${heard.talk.id}-${heard.line - shown.length + index}`} className={index === shown.length - 1 ? 'saying' : 'said'}>
@@ -162,6 +182,7 @@ export const VillageView = () => {
           state={live.state}
           onClose={() => setBook(null)}
           onOpened={() => {
+            setWatched(0);
             setBook(null);
             setSelected(null);
           }}
@@ -176,13 +197,24 @@ export const VillageView = () => {
         <PersonPanel
           agent={person}
           doing={doing(person.name)}
+          plan={live.state.plans.find((plan) => plan.by === person.name)}
+          home={villages.length > 1 ? live.state.villages[person.village].name : undefined}
           living={new Set(live.agents.map((agent) => agent.name))}
           onSelect={select}
           onClose={() => select(null)}
         />
       ) : (
         <nav className="people" aria-label="Villagers">
-          {live.agents.map((agent) => (
+          {villages.length > 1 && (
+            <div className="places" role="group" aria-label="Villages">
+              {villages.map(({ id, name }) => (
+                <button key={id} aria-pressed={id === place} onClick={() => setWatched(id)}>
+                  {sentence(name)}
+                </button>
+              ))}
+            </div>
+          )}
+          {live.agents.filter((agent) => whereabouts(agent.name) === place).map((agent) => (
             <button key={agent.id} onClick={() => select(agent.name)}>
               <strong>{agent.name}</strong>
               <span>{doing(agent.name).replace(`${agent.name} `, '')}</span>

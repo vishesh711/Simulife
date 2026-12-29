@@ -3,24 +3,28 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Agent, SimulationState } from '@/services/api';
 import { Film } from './film';
-import { FIRE, heightAt } from './layout';
+import { FIRE, heightAt, inWorld, SITES, siteAt } from './layout';
 import { Forest, Meadow, wind } from './nature';
 import { outgrown, Villager, Wardrobe } from './people';
 import { LiveDay, Moment } from './schedule';
 import { seasonLook } from './season';
 import { Precipitation, Sky, weatherLook } from './sky';
-import { Terrain } from './terrain';
+import { moveTo, Terrain } from './terrain';
 import { Village } from './village';
 
 export interface Live {
   state: SimulationState;
   day: LiveDay;
   agents: Agent[];
+  /** What the people of each village have found out */
+  knows: ReadonlySet<string>[];
   /** The hour of the day right now */
   hour: () => number;
 }
 
 const OVERVIEW = { eye: new THREE.Vector3(-1.2, 4.2, 15.5), target: new THREE.Vector3(0, 1.3, 0) };
+const FLIGHT_SECONDS = 6;
+const FLIGHT_HEIGHT = 24;
 /** Room the details panel takes on wide screens, so whoever is followed stays in the open part. */
 const PANEL_WIDTH = 360;
 const WIDE_SCREEN = 760;
@@ -50,14 +54,19 @@ export class World {
   private terrain!: Terrain;
   private meadow!: Meadow;
   private forest!: Forest;
-  private village!: Village;
+  private readonly villages: Village[] = [];
+  /** Lights the village one looks at. A fixed number of lights keeps the materials as they are. */
+  private readonly fireLight = new THREE.PointLight('#ff9d55', 0, 26, 1.7);
+  /** The village one looks at, and the one closest to the view right now */
+  private watched = 0;
+  private stage = 0;
+  private journey: { eye: THREE.Vector3; target: THREE.Vector3; passed: number } | null = null;
   private wardrobe!: Wardrobe;
   private readonly fire = new THREE.Vector3(FIRE.x, heightAt(FIRE.x, FIRE.z) + 0.7, FIRE.z);
   private live: Live | null = null;
   private selected: string | null = null;
   private surroundings = '';
   private progress = '';
-  private knows: ReadonlySet<string> = new Set();
   private reflectedHour = -1;
   private reflections: THREE.WebGLRenderTarget | null = null;
   private frameTime = 1 / 60;
@@ -86,7 +95,10 @@ export class World {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.06, minDistance: 1.6, maxDistance: 75, maxPolarAngle: 1.53, screenSpacePanning: false });
     this.controls.target.copy(OVERVIEW.target);
-    this.controls.addEventListener('start', () => (this.flight = 0));
+    this.controls.addEventListener('start', () => {
+      this.flight = 0;
+      this.journey = null;
+    });
 
     this.sky = new Sky(this.scene);
     this.scene.add(this.weather);
@@ -119,9 +131,9 @@ export class World {
     this.terrain = new Terrain({ grass, dirt, dirtNormal });
     this.meadow = new Meadow(blades, flowers);
     this.forest = new Forest(this.renderer);
-    this.village = new Village();
     for (const small of [this.meadow, this.weather]) small.traverse((object) => object.layers.set(NOT_MIRRORED));
-    this.scene.add(this.terrain, this.meadow, this.forest, this.village);
+    this.scene.add(this.terrain, this.meadow, this.forest, this.fireLight);
+    this.setStage(0);
   }
 
   start() {
@@ -131,7 +143,7 @@ export class World {
   /** Resolves once everyone has a body. */
   async show(live: Live) {
     this.live = live;
-    this.advance(live.state);
+    this.advance(live);
     for (const name of this.villagers.keys()) if (!live.agents.some((agent) => agent.name === name)) this.remove(name);
     await Promise.all(
       live.agents.map(async (agent) => {
@@ -141,18 +153,41 @@ export class World {
         if (this.villagers.get(agent.name) !== current) return;
         if (current) this.remove(agent.name);
         const villager = new Villager(agent, model);
-        villager.wear(this.knows.has('weaving'));
+        villager.wear(this.knownTo(agent).has('weaving'));
         this.villagers.set(agent.name, villager);
         this.scene.add(villager);
       })
     );
   }
 
-  /** Follows someone, or returns to the view over the village. */
-  select(name: string | null) {
-    if (name === this.selected) return;
+  /** Follows someone, or returns to the view over a village. */
+  select(name: string | null, village: number) {
+    if (name === this.selected && village === this.watched) return;
+    const target = this.controls.target;
+    if (village !== siteAt(target.z)) this.journey = { eye: this.camera.position.clone(), target: target.clone(), passed: 0 };
     this.selected = name;
+    this.watched = village;
     this.flight = 1;
+  }
+
+  private knownTo(agent: Agent) {
+    return this.live?.knows[agent.guestOf ?? agent.village] ?? new Set<string>();
+  }
+
+  /** Brings the meadow, the full trees and the firelight to the village closest to the view. */
+  private setStage(site: number) {
+    this.stage = site;
+    moveTo(this.meadow, site);
+    this.forest.lookFrom(site);
+    this.fire.z = SITES[site].z;
+    this.fireLight.position.copy(this.fire).y += 0.4;
+    this.showField();
+  }
+
+  private showField() {
+    const farmed = this.live?.knows[this.stage]?.has('farming') ?? false;
+    this.terrain.setField(farmed);
+    this.meadow.setField(farmed);
   }
 
   dispose() {
@@ -194,18 +229,24 @@ export class World {
         continue;
       }
       const speaking = speakers.has(name) && (moment.doing === 'talk' || moment.doing === 'campfire');
-      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers), this.knows);
+      villager.update(moment, time, delta, speaking, this.attentionOf(name, moment, speakers), live.knows[moment.village] ?? new Set());
     }
 
     this.moveCamera(delta);
+    const stage = siteAt(this.controls.target.z);
+    if (stage !== this.stage) this.setStage(stage);
     this.sky.update(hour, live.state.weather, time, delta, this.controls.target);
     this.weather.update(live.state.weather, this.sky.wind, time, this.camera.position, this.sky.horizon);
     this.terrain.update(time, this.sky, this.camera);
-    this.village.update(time, this.sky.darkness, this.sky.wind);
+    this.villages.forEach((village, site) => {
+      const glow = village.update(time, this.sky.darkness, this.sky.wind);
+      if (site === this.stage) this.fireLight.intensity = glow;
+    });
+    if (!this.villages[this.stage]) this.fireLight.intensity = 0;
     if (Math.abs(hour - this.reflectedHour) > 0.35) this.reflect(hour);
     // Shadows move slowly enough to redraw them every other frame.
     this.renderer.shadowMap.needsUpdate = this.frames++ % 2 === 0;
-    this.film.shoot(this.scene, this.camera, { ...this.sky.air, fire: this.fire, fireGlow: 0.03 * this.sky.darkness }, time);
+    this.film.shoot(this.scene, this.camera, { ...this.sky.air, fire: this.fire, fireGlow: this.fireLight.intensity ? 0.03 * this.sky.darkness : 0 }, time);
     this.writeLabels(speakers, moments);
     this.tune(delta);
   }
@@ -218,17 +259,27 @@ export class World {
     return (speaker && this.villagers.get(speaker)?.position) || null;
   }
 
-  /** Shows what people have found out and built so far. */
-  private advance({ civilisation }: SimulationState) {
-    const { homes, discoveries } = civilisation;
-    const progress = `${homes} ${discoveries.map(({ id }) => id).join()}`;
+  /** Shows what people have found out and built so far, and where they live. */
+  private advance({ state, knows }: Live) {
+    const progress = JSON.stringify(state.villages.map(({ id, civilisation, abandoned, stones, institutions }) => [
+      id, civilisation.homes, [...knows[id]], abandoned, institutions.some(({ kind }) => kind === 'stones') ? Math.max(1, stones) : 0,
+    ]));
     if (progress === this.progress) return;
     this.progress = progress;
-    this.knows = new Set(discoveries.map(({ id }) => id));
-    this.village.show({ knows: this.knows, homes });
-    this.terrain.setField(this.knows.has('farming'));
-    this.meadow.setField(this.knows.has('farming'));
-    this.villagers.forEach((villager) => villager.wear(this.knows.has('weaving')));
+    for (const { id, civilisation, abandoned, stones, institutions } of state.villages) {
+      if (!this.villages[id]) {
+        this.villages[id] = new Village(id);
+        this.scene.add(this.villages[id]);
+        this.terrain.settle(id);
+        this.surroundings = '';
+      }
+      const remembered = institutions.some(({ kind }) => kind === 'stones');
+      this.villages[id].show({ knows: knows[id], homes: civilisation.homes, abandoned, stones: remembered ? Math.max(1, stones) : 0 });
+    }
+    // Another world may have fewer villages.
+    this.villages.forEach((village, id) => (village.visible = id < state.villages.length));
+    this.showField();
+    for (const agent of this.live!.agents) this.villagers.get(agent.name)?.wear(this.knownTo(agent).has('weaving'));
   }
 
   private dressForSeason({ season, weather }: SimulationState) {
@@ -239,7 +290,7 @@ export class World {
     this.terrain.setSeason(look, weatherLook(weather).rain ?? 0, weather === 'icy');
     this.meadow.setSeason(look);
     this.forest.setSeason(look);
-    this.village.setSnow(look.snow);
+    this.villages.forEach((village) => village.setSnow(look.snow));
     this.reflectedHour = -1;
   }
 
@@ -259,13 +310,17 @@ export class World {
       goal.copy(followed.position);
       goal.y += followed.body.headHeight * followed.scale.y * 0.82;
     } else {
-      goal.copy(OVERVIEW.target);
+      goal.copy(OVERVIEW.target).setZ(SITES[this.watched].z);
     }
     const { clientWidth, clientHeight } = this.container;
     const aside = this.selected && clientWidth > WIDE_SCREEN ? PANEL_WIDTH / 2 : 0;
     if (Math.abs(aside - this.aside) > 0.5) {
       this.aside += (aside - this.aside) * (1 - Math.exp(-delta * 3));
       this.camera.setViewOffset(clientWidth, clientHeight, this.aside, 0, clientWidth, clientHeight);
+    }
+    if (this.journey) {
+      this.fly(goal, followed?.visible ? 5.2 : null, delta);
+      return;
     }
     if (followed?.visible || this.flight > 0) {
       const step = goal.sub(target).multiplyScalar(1 - Math.exp(-delta * 3.2));
@@ -282,9 +337,33 @@ export class World {
       this.camera.position.copy(target).add(offset.setFromSpherical(shape));
       this.flight = Math.max(0, this.flight - delta / 3.5);
     }
-    target.x = THREE.MathUtils.clamp(target.x, -70, 70);
-    target.z = THREE.MathUtils.clamp(target.z, -70, 70);
+    if (!followed?.visible) {
+      const middle = SITES[this.watched].z;
+      target.x = THREE.MathUtils.clamp(target.x, -70, 70);
+      target.z = THREE.MathUtils.clamp(target.z, middle - 70, middle + 70);
+    }
     this.controls.update();
+    this.stayAboveGround();
+  }
+
+  /** From one village to another, over the trees. */
+  private fly(goal: THREE.Vector3, closeUp: number | null, delta: number) {
+    const journey = this.journey!;
+    journey.passed = Math.min(1, journey.passed + delta / FLIGHT_SECONDS);
+    const eased = THREE.MathUtils.smootherstep(journey.passed, 0, 1);
+    const overview = inWorld(this.watched, OVERVIEW.eye);
+    const eye = closeUp
+      ? new THREE.Vector3(goal.x, goal.y + 0.9, goal.z + SITES[this.watched].side * closeUp)
+      : new THREE.Vector3(overview.x, OVERVIEW.eye.y, overview.z);
+    this.camera.position.lerpVectors(journey.eye, eye, eased).y += FLIGHT_HEIGHT * Math.sin(Math.PI * eased);
+    this.controls.target.lerpVectors(journey.target, goal, THREE.MathUtils.smootherstep(Math.min(1, journey.passed * 1.35), 0, 1));
+    this.camera.lookAt(this.controls.target);
+    this.stayAboveGround();
+    if (journey.passed === 1) this.journey = null;
+    this.flight = 0;
+  }
+
+  private stayAboveGround() {
     const floor = heightAt(this.camera.position.x, this.camera.position.z) + 0.45;
     if (this.camera.position.y < floor) this.camera.position.y = floor;
   }

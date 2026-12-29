@@ -471,7 +471,7 @@ class ResourceSystem:
         # 4. Attempt trades between agents
         for i, agent1 in enumerate(alive_agents):
             for agent2 in alive_agents[i+1:]:
-                if agent1.location == agent2.location and random.random() < 0.15:
+                if agent1.whereabouts == agent2.whereabouts and agent1.location == agent2.location and random.random() < 0.15:
                     trade = self.attempt_resource_trade(agent1, agent2, world_day)
                     if trade:
                         self.transactions.append(trade)

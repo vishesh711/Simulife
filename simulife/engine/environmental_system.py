@@ -45,8 +45,8 @@ class EnvironmentalSystem:
     """
     
     def __init__(self):
-        self.housing = 1.0  # how well homes stand up to the weather, below 1 for tents
-        self.warmth = 0.0  # from clothes
+        # For each village: how well homes stand up to the weather, below 1 for tents, and the warmth of clothes
+        self.shelter_of: Dict[int, Tuple[float, float]] = {}
         self.current_conditions = []
         self.location_environments = self._initialize_locations()
         self.environmental_memory = {}  # Track past conditions
@@ -161,9 +161,10 @@ class EnvironmentalSystem:
     def _protection(self, agent: Any) -> float:
         """How much of the weather a person's home, firewood and clothes keep out, from 0 to 0.72."""
         belongings = getattr(agent, "personal_resources", {})
-        home = 0.45 * self.housing * belongings.get("shelter", 0.5)
+        housing, warmth = self.shelter_of.get(agent.village, (1.0, 0.0))
+        home = 0.45 * housing * belongings.get("shelter", 0.5)
         fire = 0.25 * min(1.0, belongings.get("materials", 0.3) / 0.3)
-        return min(0.72, home + fire + self.warmth)
+        return min(0.72, home + fire + warmth)
 
     def _calculate_weather_impact(self, weather: str, location_env: LocationEnvironment, 
                                 agent: Any) -> Dict[str, float]:

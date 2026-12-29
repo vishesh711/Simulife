@@ -39,6 +39,10 @@ MARKS = {
     "mastery": Mark(0.4, {"conscientiousness": 0.04}, ("proud", "ambitious", "practical")),
     "calling": Mark(0.25, {"conscientiousness": 0.02}, ("practical", "loyal", "proud")),
     "making": Mark(0.15, {"openness": 0.03}, ("curious", "gentle", "optimistic")),
+    "founding": Mark(0.7, {"openness": 0.04, "neuroticism": -0.03}, ("brave", "proud", "ambitious", "optimistic")),
+    "parting": Mark(0.4, {"neuroticism": 0.02}, ("withdrawn", "bitter", "patient")),
+    "disappointed": Mark(0.35, {"extraversion": -0.02, "agreeableness": -0.01}, ("bitter", "stubborn", "patient")),
+    "together": Mark(0.25, {"extraversion": 0.02, "conscientiousness": 0.02}, ("loyal", "patient", "wise")),
     "hunger": Mark(0.05, {"neuroticism": 0.004}, ("cautious", "practical", "suspicious")),
     "illness": Mark(0.05, {"neuroticism": 0.003, "extraversion": -0.002}, ("cautious", "brave", "gentle")),
 }

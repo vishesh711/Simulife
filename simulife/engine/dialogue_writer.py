@@ -90,13 +90,14 @@ def describe_day(
     thoughts: Dict[str, str],
     circumstances: Any = None,
 ) -> str:
-    recent = recent_events(world, 3)
+    recent = recent_events(world, 3, circumstances)
     parts = [f"Day {world.current_day}. It is {world.season}, the weather is {world.weather}."]
     if way_of_life:
         parts.append(way_of_life)
     parts.append("Recent events: " + ("; ".join(recent) or "nothing unusual"))
     if circumstances and circumstances.stories:
         parts.append(f"They tell each other the {', the '.join(circumstances.stories)}.")
+    parts += describe_community(circumstances)
     parts.append("\nVILLAGERS")
     parts += [describe_person(agent, activities, thoughts, circumstances) for agent in people]
     parts.append("\nTALKS")
@@ -116,10 +117,24 @@ def describe_day(
 AFTERMATH = "deals with the aftermath of"  # worlds saved by an older version are full of these
 
 
-def recent_events(world: Any, limit: int) -> List[str]:
-    """What happened in the last days. The routine notes about older events say nothing and are left out."""
-    happened = [event.description for event in world.events if event.day >= world.current_day - 3]
+def recent_events(world: Any, limit: int, circumstances: Any = None) -> List[str]:
+    """What people here heard of in the last days. The routine notes about older events say nothing and are left out."""
+    hears_of = circumstances.hears_of if circumstances else None
+    happened = [
+        event.description
+        for event in world.events
+        if event.day >= world.current_day - 3 and (hears_of is None or event.village is None or event.village in hears_of)
+    ]
     return [text for text in happened if AFTERMATH not in text][-limit:]
+
+
+def describe_community(circumstances: Any) -> List[str]:
+    """What people here keep up together, and what they know of other villages."""
+    if not circumstances:
+        return []
+    parts = [f"This is {circumstances.village}."] if circumstances.village else []
+    parts += [f"People here have {', '.join(circumstances.customs)}."] if circumstances.customs else []
+    return parts + circumstances.neighbours
 
 
 # What sets a talk off, for {a} and {b}. By the fire {a} and {b} are two of those present.
@@ -150,6 +165,11 @@ SPARKS = {
 
 def spark(talk: Any, activities: List[Any], circumstances: Any = None, used: Optional[List[str]] = None) -> str:
     """Why two people start talking, and what each of them did just before. Avoids the ideas in `used`."""
+    if circumstances:
+        occasion = next((g for g in circumstances.gatherings if g.occasion == talk.occasion), None)
+        asking = talk.occasion == "asking" and circumstances.asking_between(*talk.participants)
+        if occasion or asking:
+            return (occasion or asking).spark
     a, b = random.sample(talk.participants, 2)
     used = [] if used is None else used
     choice = random.choice([idea for idea in SPARKS[talk.tone] if idea not in used] or SPARKS[talk.tone])
@@ -191,7 +211,9 @@ def describe_state(agent: Any, circumstances: Any = None) -> str:
             for quarrel in circumstances.quarrels
             if agent.name in quarrel.people
         ]
+        purpose = circumstances.purposes.get(agent.name)
         life += f" Known as a {calling}." if calling else ""
+        life += f" Lives to {purpose}." if purpose else ""
         life += f" {change[:1].upper()}{change[1:]}." if change else ""
         life += f" Quarrels with {' and with '.join(quarrels)}." if quarrels else ""
     return (

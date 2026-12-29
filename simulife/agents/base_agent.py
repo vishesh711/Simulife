@@ -15,6 +15,14 @@ class BaseAgent:
     Core agent class representing an AI entity in the SimuLife simulation.
     Each agent has personality traits, emotions, goals, relationships, and memory.
     """
+
+    village = 0  # where their home is, see settlements.py
+    guest_of: Optional[int] = None  # the village they spend the night in, if it is not their own
+
+    @property
+    def whereabouts(self) -> int:
+        """The village they are in."""
+        return self.village if self.guest_of is None else self.guest_of
     
     def __init__(self, config: Dict[str, Any], world_day: int = 0):
         # Basic identity
@@ -97,17 +105,6 @@ class BaseAgent:
                 "shame": 0.1,              # Self-criticism
                 "compassion": 0.5          # Care for others' suffering
             }
-        })
-        
-        # Life Purpose & Meaning
-        self.life_purpose = config.get("life_purpose", {
-            "core_calling": None,              # Primary life mission
-            "secondary_purposes": [],          # Supporting goals
-            "spiritual_beliefs": {},           # Religious/philosophical views
-            "legacy_desires": [],              # How they want to be remembered
-            "meaning_sources": [],             # What gives life meaning
-            "existential_questions": [],       # Deep questions they ponder
-            "purpose_evolution": []            # How purpose changes over time
         })
         
         # Romance & Love Life
@@ -445,51 +442,6 @@ class BaseAgent:
         
         return min(1.0, compatibility)
     
-    def discover_life_purpose(self):
-        """Agent discovers or evolves their life purpose."""
-        # Life purpose emerges from personality, experiences, and age
-        if self.age >= 18 and not self.life_purpose["core_calling"]:
-            # Generate purpose based on personality and experiences
-            possible_purposes = self._generate_possible_purposes()
-            if possible_purposes:
-                chosen_purpose = possible_purposes[0]  # Take the most fitting one
-                self.life_purpose["core_calling"] = chosen_purpose
-                
-                # Create important memory
-                self.memory.store_memory(
-                    f"I've discovered my life's calling: {chosen_purpose}. This gives my existence meaning.",
-                    importance=1.0,
-                    emotion="enlightenment",
-                    memory_type="life_milestone"
-                )
-    
-    def _generate_possible_purposes(self) -> List[str]:
-        """Generate possible life purposes based on personality and traits."""
-        purposes = []
-        
-        if "creative" in self.traits or "artistic" in self.traits:
-            purposes.append("create beautiful art that inspires others")
-        if "wise" in self.traits or self.personality_scores.get("openness", 0.5) > 0.7:
-            purposes.append("seek knowledge and teach wisdom")
-        if "social" in self.traits or self.personality_scores.get("extraversion", 0.5) > 0.7:
-            purposes.append("build strong communities and help others")
-        if "strong" in self.traits or "protective" in self.traits:
-            purposes.append("protect those who cannot protect themselves")
-        if "spiritual" in self.traits:
-            purposes.append("understand the deeper meaning of existence")
-        if self.personality_scores.get("conscientiousness", 0.5) > 0.7:
-            purposes.append("create lasting institutions that benefit society")
-        
-        # Default purposes if none match
-        if not purposes:
-            purposes = [
-                "live a meaningful life and be remembered kindly",
-                "make the world a better place for future generations",
-                "find happiness and help others find theirs"
-            ]
-        
-        return purposes
-    
     def form_deep_family_bond(self, family_member, bond_type: str):
         """Create intense family emotional bonds."""
         import random
@@ -593,7 +545,6 @@ class BaseAgent:
             "action_history": self.action_history[-10:],  # Keep only recent history
             # Phase 10 additions
             "emotional_profile": self.emotional_profile,
-            "life_purpose": self.life_purpose,
             "romantic_life": self.romantic_life,
             "family_bonds": self.family_bonds,
             "relationship_status": self.relationship_status.value if hasattr(self.relationship_status, 'value') else self.relationship_status,

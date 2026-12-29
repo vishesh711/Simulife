@@ -91,22 +91,6 @@ def test_a_world_saved_with_the_old_phases_opens(make_engine):
     assert other.system_errors == {}
 
 
-def test_a_crisis_is_reported_when_it_starts_and_not_every_day(engine):
-    institutions = engine.social_institutions_system
-    for agent in engine.agents:
-        agent.relationships = {other.name: "rival" for other in engine.agents if other is not agent}
-    events = []
-    for day in range(100):
-        events += institutions.process_daily_institutional_emergence(engine.agents, {}, engine.world, day)
-    disorder = [event["type"] for event in events if event.get("crisis_type") == "social_disorder"]
-    assert disorder == ["institutional_crisis_detected", "crisis_escalation"]
-
-    for agent in engine.agents:
-        agent.relationships = {other.name: "spouse" for other in engine.agents if other is not agent}
-    events = institutions.process_daily_institutional_emergence(engine.agents, {}, engine.world, 100)
-    assert "institutional_crisis_passed" in [event["type"] for event in events]
-
-
 def test_a_village_has_one_movement_of_each_kind(engine):
     movements = CulturalMovementsSystem()
     trigger = movements.movement_formation_triggers["visionary_leadership"]

@@ -8,7 +8,7 @@ someone who is close to both steps in, or it hardens into a grudge.
 
 import random
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 from .daily_life import CLOSE, FAMILY, HOSTILE, relationship, step_bond, trait
 
@@ -34,6 +34,7 @@ class Quarrel:
     people: Tuple[str, str]
     reason: str
     since: int
+    heard: int = -1  # the day others last sat down with them
 
 
 class ConflictSystem:
@@ -42,9 +43,9 @@ class ConflictSystem:
         self.stats = {"started": 0, "peace": 0, "grudges": 0}
 
     def process_daily_conflicts(
-        self, agents: List[Any], current_day: int, conversations: List[Any], hungry: bool
+        self, agents: List[Any], current_day: int, conversations: List[Any], hungry: Collection[str]
     ) -> List[Dict[str, Any]]:
-        """Returns the quarrels that started or ended today."""
+        """`hungry` names those who go hungry. Returns the quarrels that started or ended today."""
         living = {agent.name: agent for agent in agents if agent.is_alive}
         # Who talked to whom alone today, and how it went if a language model wrote it
         met = {pair(*talk.participants): talk.bond for talk in conversations if len(talk.participants) == 2}
@@ -58,8 +59,9 @@ class ConflictSystem:
         for key in met:
             if key not in self.active_conflicts and key not in ended:
                 a, b = (living.get(name) for name in key.split("|"))
-                if a and b and random.random() < self._tension(a, b, hungry):
-                    events.append(self._start(a, b, current_day, hungry))
+                starving = a is not None and a.name in hungry
+                if a and b and random.random() < self._tension(a, b, starving):
+                    events.append(self._start(a, b, current_day, starving))
         return events
 
     @staticmethod
@@ -101,6 +103,7 @@ class ConflictSystem:
         helper = self._helper(a, b, living.values()) if day - quarrel.since > 7 else None
         willing = 0.004 + 0.012 * (trait(a, "agreeableness") + trait(b, "agreeableness"))
         willing *= (2 if helper else 1) * (6 if bond == "closer" else 1)
+        willing *= 8 if quarrel.heard == day else 1
         if random.random() < willing:
             self.stats["peace"] += 1
             for agent, other in ((a, b), (b, a)):

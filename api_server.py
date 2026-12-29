@@ -247,7 +247,22 @@ def describe_simulation(engine: SimulationEngine, living: List[Any]) -> Dict[str
             "culturalArtifacts": len(engine.cultural_artifact_system.artifacts),
         },
         "systemErrors": dict(engine.system_errors),
-        "civilisation": describe_civilisation(engine),
+        "civilisation": describe_civilisation(engine.civilisation),
+        "villages": describe_villages(engine),
+        "plans": [
+            {
+                "by": one.by,
+                "wish": one.wish,
+                "why": one.why,
+                "along": one.along,
+                "leaving": one.ready_since is not None,
+            }
+            for one in engine.undertakings.open
+        ],
+        "memorableDays": [
+            {"day": shown_day(entry.day), "village": entry.village, "news": entry.news}
+            for entry in engine.memorable_days.days
+        ],
         "dialogue": {
             "model": engine.daily_life.model,
             "problem": engine.daily_life.model_problem,
@@ -271,9 +286,50 @@ def shown_day(day: int) -> int:
     return day + 1
 
 
-def describe_civilisation(engine: SimulationEngine) -> Dict[str, Any]:
-    """What the people have found out so far, with when it happened in real history."""
-    civilisation = engine.civilisation
+def describe_villages(engine: SimulationEngine) -> List[Dict[str, Any]]:
+    """Every place where people live or have lived, the first one first."""
+    villages = []
+    for village in engine.settlements.villages:
+        people = engine.settlements.residents(engine.agents, village.id)
+        others = [other for other in engine.settlements.lived_in if other is not village and village.left is None]
+        villages.append(
+            {
+                "id": village.id,
+                "name": village.name,
+                "founder": village.founder,
+                "why": village.why or None,
+                "founded": shown_day(village.founded),
+                "population": len(people),
+                "abandoned": village.left is not None or not people,
+                "civilisation": describe_civilisation(village.civilisation),
+                "institutions": [
+                    {"kind": one.kind, "title": one.title, "members": one.members, "since": shown_day(one.since)}
+                    for one in engine.institutions.active(village.id)
+                ],
+                "stones": sum(
+                    event.event_type == "death" and event.village in (village.id, None)
+                    for event in engine.world.events
+                    if event.day < engine.world.current_day
+                ),
+                "neighbours": [describe_bond(engine, village.id, other) for other in others],
+            }
+        )
+    return villages
+
+
+def describe_bond(engine: SimulationEngine, village: int, other: Any) -> Dict[str, Any]:
+    bond = engine.neighbours.bond(village, other.id)
+    return {
+        "name": other.name,
+        "visits": bond.visits,
+        "trades": bond.trades,
+        "promised": bond.agreed is not None,
+        "dispute": bond.dispute,
+    }
+
+
+def describe_civilisation(civilisation: Any) -> Dict[str, Any]:
+    """What people have found out so far, with when it happened in real history."""
     return {
         "age": civilisation.age,
         "homes": int(civilisation.homes),
@@ -282,7 +338,11 @@ def describe_civilisation(engine: SimulationEngine) -> Dict[str, Any]:
                 **found,
                 "day": shown_day(found["day"]),
                 "title": DISCOVERIES[found["id"]].title,
-                "news": DISCOVERIES[found["id"]].news.format(name=found["by"]),
+                "news": (
+                    f"{found['by']} from {found['from']} showed them how it is done"
+                    if found.get("from")
+                    else DISCOVERIES[found["id"]].news.format(name=found["by"])
+                ),
                 "history": DISCOVERIES[found["id"]].history,
             }
             for found in civilisation.known
@@ -302,7 +362,7 @@ def describe_day(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
 
 
 def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
-    purpose = engine.life_purpose_system.agent_purposes.get(agent.name)
+    purpose = engine.purposes.found.get(agent.name)
     plan = engine.daily_life.plans.get(agent.name)
     return {
         "id": agent.id,
@@ -310,6 +370,8 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "age": agent.age,
         "gender": agent.gender,
         "location": agent.location,
+        "village": agent.village,
+        "guestOf": agent.guest_of,
         "groups": sorted(set(getattr(agent, "group_memberships", []))),
         "health": round(agent.health * 100),
         "energy": round(agent.energy * 100),
@@ -334,7 +396,12 @@ def describe_agent(engine: SimulationEngine, agent: Any) -> Dict[str, Any]:
         "relationships": {name: relationship_word(value) for name, value in agent.relationships.items()},
         "partner": agent.romantic_partner,
         "skills": {name: round(level * 100) for name, level in agent.skills.items() if isinstance(level, (int, float))},
-        "lifePurpose": purpose.description if purpose else None,
+        "lifePurpose": (
+            {"text": engine.purposes.text(agent.name), "since": shown_day(purpose.since), "because": purpose.because}
+            if purpose
+            else None
+        ),
+        "keepsUp": [one.title for one in engine.institutions.active() if agent.name in one.members],
         "memoriesCount": len(agent.memory.memories),
         "recentMemories": [memory.content for memory in reversed(agent.memory.memories[-10:])],
     }
@@ -352,7 +419,7 @@ def describe_event(event: Any) -> Dict[str, Any]:
 
 
 def describe_wellbeing(engine: SimulationEngine, living: List[Any]) -> Dict[str, Any]:
-    purposes = engine.life_purpose_system.agent_purposes
+    purposes = engine.purposes.found
     return {
         "couples": len(engine.love_romance_system.active_relationships),
         "pregnancies": len(engine.family_manager.get_all_pregnancies()),

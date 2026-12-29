@@ -633,7 +633,7 @@ class EmotionalComplexitySystem:
     def _should_empathize(self, agent: Any, other_agent: Any) -> bool:
         """Check if agent should empathize with another."""
         # Must be in same location
-        if agent.location != other_agent.location:
+        if (agent.whereabouts, agent.location) != (other_agent.whereabouts, other_agent.location):
             return False
         
         # Higher chance with family and friends
@@ -728,7 +728,7 @@ class EmotionalComplexitySystem:
         
         # Find agents in same location who could be affected
         nearby_agents = [a for a in agents if (a.is_alive and 
-                        a.location == source_agent.location and 
+                        (a.whereabouts, a.location) == (source_agent.whereabouts, source_agent.location) and 
                         a.name != contagion.source_agent and
                         a.name not in contagion.affected_agents)]
         

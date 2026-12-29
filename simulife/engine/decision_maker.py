@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from ..agents.llm_integration import LLMProvider, UnusableAnswer
 from .character import TRAITS
-from .dialogue_writer import describe_state, memories_of, one_line, parse_json, recent_events
+from .dialogue_writer import describe_community, describe_state, memories_of, one_line, parse_json, recent_events
 
 DECIDING_AGE = 6
 DAYS_BETWEEN_AIMS = 10
@@ -34,6 +34,8 @@ Decide as that person would, from their character, mood, aims, relationships and
 - "aim" is only for someone whose life has just changed direction: what they now want, starting with a verb, at most 8 words. Leave it out for nearly everyone.
 - "becomes" is only for those who are at a turning point. It is one word for who they are from now on: BECOMES.
   Choose what follows from what they went through and from who they were. The same loss makes one person gentle and another bitter.
+- "decides" is only for those who have to DECIDE something. It is "yes" or "no". Leaving friends behind is hard, and so is staying where one is unhappy.
+  Answer as that person would. Many people say no to what others dream of.
 - Use only the people, work and facts given.
 
 Answer with JSON only, in this form, with one entry for every person:
@@ -50,6 +52,7 @@ class Plan:
     thought: str = ""
     aim: str = ""
     becomes: str = ""  # who they are from now on, for those at a turning point
+    decides: Optional[bool] = None  # yes or no, for those who have to make up their mind
 
 
 def plan_day(
@@ -86,7 +89,8 @@ def read_plan(row: Dict[str, Any], name: str, names: Dict[str, str], work: Dict[
     morning, afternoon = (
         kind if kind in work else None for kind in (word(row.get("morning")), word(row.get("afternoon")))
     )
-    if not morning and not afternoon:
+    decides = {"yes": True, "no": False}.get(word(row.get("decides")))
+    if not morning and not afternoon and decides is None:
         return None
     meet = word(row.get("meet"))
     aim = one_line(row.get("aim"), 80).rstrip(".")
@@ -99,6 +103,7 @@ def read_plan(row: Dict[str, Any], name: str, names: Dict[str, str], work: Dict[
         thought=one_line(row.get("thought"), 200),
         aim=aim[:1].lower() + aim[1:] if 2 <= len(aim.split()) <= 12 else "",
         becomes=word(row.get("becomes")) if word(row.get("becomes")) in TRAITS else "",
+        decides=decides,
     )
 
 
@@ -109,12 +114,13 @@ def word(value: Any) -> str:
 def describe_morning(
     world: Any, people: List[Any], work: Dict[str, str], stock: Dict[str, float], civilisation: Any, circumstances: Any
 ) -> str:
-    recent = recent_events(world, 4)
+    recent = recent_events(world, 4, circumstances)
     stores = ", ".join(f"{amount_word(stock[name])} {title}" for name, title in STORES.items())
     parts = [
         f"Morning of day {world.current_day}. It is {world.season}, the weather is {world.weather}.",
         civilisation.describe(),
         f"The village has {stores}.",
+        *describe_community(circumstances),
         "Recent events: " + ("; ".join(recent) or "nothing unusual"),
         "\nWORK",
         *(f"- {kind}: {does}" for kind, does in work.items()),
@@ -145,6 +151,9 @@ def describe_person(agent: Any, people: List[Any], work: Dict[str, str], civilis
     turning = circumstances.turning_points.get(agent.name)
     if turning:
         text += f" IS AT A TURNING POINT after {', '.join(turning)}."
+    question = circumstances.questions.get(agent.name)
+    if question:
+        text += f" HAS TO DECIDE: {question}"
     present = {person.name for person in people}
     remembered = [memory for name in agent.relationships if name in present for memory in memories_of(agent, name, 1)]
     for memory in remembered[-3:]:

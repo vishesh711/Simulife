@@ -380,7 +380,7 @@ class CulturalSystem:
         for i, agent1 in enumerate(alive_agents):
             for agent2 in alive_agents[i+1:]:
                 # Check if they're in the same location
-                if agent1.location == agent2.location:
+                if agent1.whereabouts == agent2.whereabouts and agent1.location == agent2.location:
                     # Chance for knowledge transfer in either direction
                     if random.random() < 0.1:  # 10% chance per interaction
                         transfer = self.attempt_knowledge_transfer(agent1, agent2, world_day)

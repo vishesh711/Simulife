@@ -59,7 +59,7 @@ class Past:
 class Step:
     title: str
     find: Callable[[Past], Found]
-    waits_for: str = ""  # what this version of the world does not have yet
+    waits_for: str = ""  # why it has not happened, if that is not plain to see
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,14 @@ PHASES = (
     Phase(
         "Neighbours",
         "They are no longer alone in this land",
-        (Step("Meet another village", lambda past: None, "There is no other village yet"),),
+        (
+            Step(
+                "Some leave to start a village of their own",
+                lambda past: past.first("founding"),
+                "Nobody has wanted to leave yet, or too few would come along",
+            ),
+            Step("Visit each other", lambda past: past.first("first_visit"), "There is nobody to visit yet"),
+        ),
     ),
 )
 

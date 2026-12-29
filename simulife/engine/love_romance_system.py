@@ -323,6 +323,7 @@ class LoveRomanceSystem:
         for other_agent in all_agents:
             if (other_agent != agent and 
                 other_agent.is_alive and
+                agent.whereabouts == other_agent.whereabouts and
                 not self._are_closely_related(agent, other_agent) and
                 other_agent.gender in self._drawn_to(agent) and
                 agent.gender in self._drawn_to(other_agent) and
@@ -428,7 +429,7 @@ class LoveRomanceSystem:
                             or not self._is_free(agent, current_day)
                             or attraction.courtship_attempts >= self.courtship_patience):
                         attraction.status = RelationshipStatus.SEPARATED  # They let it go
-                    else:
+                    elif agent.whereabouts == target_agent.whereabouts:
                         
                         courtship_event = self._attempt_courtship_activity(
                             agent, target_agent, attraction, current_day

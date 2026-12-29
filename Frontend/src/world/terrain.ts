@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { bareGround, FIELD, heightAt, inField, riverX, WATER_LEVEL } from './layout';
+import { bareGround, FIELD, HALFWAY, heightAt, inField, local, riverX, SITES, siteAt, WATER_LEVEL } from './layout';
 import type { SeasonLook } from './season';
 import { AGAINST_THE_SUN, sunlight } from './sunlight';
 
-const NEAR = 85;
+const NEAR = HALFWAY;
 const FAR = 900;
 const MASK_SIZE = 512;
 const MASK_EXTENT = 130;
@@ -33,13 +33,15 @@ export class Terrain extends THREE.Group {
   /** Whether the river shows the trees and mountains, or only the colour of the sky */
   mirrors = true;
   private readonly river: River;
+  private readonly near: THREE.Mesh;
+  private readonly far: THREE.Mesh;
+  private readonly settled = new Set<number>();
 
   constructor(textures: Textures) {
     super();
     this.ground = {
       uGrassMap: { value: textures.grass },
       uDirtMap: { value: textures.dirt },
-      uMask: { value: groundMask() },
       uGrassTint: { value: new THREE.Color() },
       uSnow: { value: 0 },
       uWet: { value: 0 },
@@ -47,12 +49,30 @@ export class Terrain extends THREE.Group {
       ...sunlight,
       uField: { value: 0 },
     };
-    const material = groundMaterial(this.ground, textures.dirtNormal);
-    const near = new THREE.Mesh(landscape(NEAR, 190, 1), material);
-    const far = new THREE.Mesh(landscape(FAR, 260, 2.2, NEAR - 6), material);
-    near.receiveShadow = true;
+    const untouched = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    untouched.needsUpdate = true;
+    this.near = new THREE.Mesh(landscape(NEAR, 184, 1), groundMaterial(this.ground, textures.dirtNormal, groundMask()));
+    this.far = new THREE.Mesh(landscape(FAR, 260, 2.2), groundMaterial(this.ground, textures.dirtNormal, untouched));
+    this.near.receiveShadow = true;
     this.river = new River();
-    this.add(near, far, this.river);
+    this.add(this.far, this.river);
+    this.settle(0);
+  }
+
+  /** Shows the land around a village in detail, with the paths its people have worn. */
+  settle(site: number) {
+    if (this.settled.has(site)) return;
+    this.settled.add(site);
+    const ground = this.near.clone();
+    moveTo(ground, site);
+    this.add(ground);
+    const position = this.far.geometry.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+      const z = position.getZ(i);
+      // The coarse land dips out of sight below the detailed one.
+      if (siteAt(z) === site && Math.max(Math.abs(position.getX(i)), Math.abs(local(z))) < NEAR - 7) position.setY(i, position.getY(i) - 6);
+    }
+    position.needsUpdate = true;
   }
 
   setField(ploughed: boolean) {
@@ -75,16 +95,21 @@ export class Terrain extends THREE.Group {
   }
 }
 
-/** A square of land. `bend` above 1 packs detail towards the middle; inside `sinkWithin` it dips out of sight. */
-const landscape = (extent: number, segments: number, bend: number, sinkWithin = 0) => {
+/** Puts something that is made for the first village where another one stands. */
+export const moveTo = (object: THREE.Object3D, site: number) => {
+  object.position.z = SITES[site].z;
+  object.scale.z = SITES[site].side;
+};
+
+/** A square of land. `bend` above 1 packs detail towards the middle. */
+const landscape = (extent: number, segments: number, bend: number) => {
   const geometry = new THREE.PlaneGeometry(2, 2, segments, segments).rotateX(-Math.PI / 2);
   const position = geometry.attributes.position;
   const spread = (t: number) => Math.sign(t) * Math.abs(t) ** bend * extent;
   for (let i = 0; i < position.count; i++) {
     const x = spread(position.getX(i));
     const z = spread(position.getZ(i));
-    const hidden = Math.max(Math.abs(x), Math.abs(z)) < sinkWithin;
-    position.setXYZ(i, x, heightAt(x, z) - (hidden ? 6 : 0), z);
+    position.setXYZ(i, x, heightAt(x, z), z);
   }
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
@@ -109,13 +134,13 @@ const groundMask = () => {
   return mask;
 };
 
-const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: THREE.Texture) => {
+const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: THREE.Texture, mask: THREE.Texture) => {
   const material = new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 0.6 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uDirtNormal: { value: dirtNormal } });
+    Object.assign(shader.uniforms, uniforms, { uDirtNormal: { value: dirtNormal }, uMask: { value: mask } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorld; varying vec3 vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = position; vUp = normal;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = (modelMatrix * vec4(position, 1.0)).xyz; vUp = normal;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -143,15 +168,17 @@ const groundMaterial = (uniforms: Record<string, THREE.IUniform>, dirtNormal: TH
         '#include <map_fragment>',
         /* glsl */ `
         vec2 ground = vWorld.xz;
-        float away = length(ground);
-        vec2 mask = away < ${(MASK_EXTENT / 2 - 1).toFixed(1)} ? texture2D(uMask, ground / ${MASK_EXTENT.toFixed(1)} + 0.5).rg : vec2(0.0);
+        // See SITES in layout.ts
+        vec2 spot = vec2(ground.x, ground.y < ${HALFWAY} ? ground.y : ground.y < ${3 * HALFWAY} ? ${2 * HALFWAY}.0 - ground.y : ground.y - ${4 * HALFWAY}.0);
+        float away = length(spot);
+        vec2 mask = away < ${(MASK_EXTENT / 2 - 1).toFixed(1)} ? texture2D(uMask, spot / ${MASK_EXTENT.toFixed(1)} + 0.5).rg : vec2(0.0);
         mask.g *= uField;
         mask.r = max(mask.r, mask.g);
         vec3 grass = tiled(uGrassMap, ground, 3.0) * uGrassTint * (0.7 + 0.8 * fbm(ground * 0.06)) * 1.35;
         vec3 dirt = tiled(uDirtMap, ground, 2.6) * vec3(1.0, 0.98, 0.82) * 1.1;
         // Where many feet pass, the earth is packed and dusty.
         dirt = mix(dirt, vec3(0.15, 0.112, 0.072) * (0.6 + 0.8 * fbm(ground * 1.7)), 0.5 * smoothstep(0.35, 0.7, fbm(ground * 0.4 + 9.0)));
-        float furrow = 0.62 + 0.38 * smoothstep(0.1, 0.8, abs(fract(ground.y / 1.3 - 0.1) - 0.5) * 2.0);
+        float furrow = 0.62 + 0.38 * smoothstep(0.1, 0.8, abs(fract(spot.y / 1.3 - 0.1) - 0.5) * 2.0);
         dirt = mix(dirt, dirt * furrow * 0.75, mask.g);
         // Below the bank the bed is dark mud.
         dirt *= mix(0.45, 1.0, smoothstep(-0.9, -0.3, vWorld.y));
@@ -223,8 +250,8 @@ const riverSurface = () => {
 /** Flowing water that mirrors the land beyond it. */
 class River extends Reflector {
   private readonly uniforms: Record<string, THREE.IUniform>;
-  /** Places along the river near the village, to tell whether any of it is in view */
-  private readonly places = Array.from({ length: 41 }, (_, i) => (i - 20) * 6).map((z) => new THREE.Sphere(new THREE.Vector3(riverX(z), WATER_LEVEL, z), 7));
+  /** Places along the river near the villages, to tell whether any of it is in view */
+  private readonly places = Array.from({ length: 96 }, (_, i) => (i - 20) * 6).map((z) => new THREE.Sphere(new THREE.Vector3(riverX(z), WATER_LEVEL, z), 7));
   private frames = 0;
   private inView = true;
 

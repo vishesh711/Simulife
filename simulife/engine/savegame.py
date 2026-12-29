@@ -44,6 +44,10 @@ REPLACED = {
         "conflict_system",
         "cultural_artifacts",
         "phase_detector",
+        "social_institutions_system",
+        "civilizational_milestones_system",
+        "inter_group_diplomacy_system",
+        "life_purpose_system",
     )
 }
 
@@ -71,6 +75,10 @@ def pack(root: Any) -> List[Any]:
             return value
         if isinstance(value, np.generic):
             return value.item()
+        if type(value) is tuple and all(type(item) in PLAIN for item in value):
+            # Whether two of these are the same one depends on the interpreter, and means nothing.
+            table.append(["tuple", list(value)])
+            return [len(table) - 1]
         if id(value) not in number:
             number[id(value)] = len(table)
             table.append(None)

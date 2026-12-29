@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from simulife.engine import community
 from simulife.engine.character import TRAITS, CharacterSystem
 from simulife.engine.conflict_system import DAYS_UNTIL_GRUDGE, Quarrel, pair
 from simulife.engine.cultural_artifacts import Artifact
@@ -64,13 +65,13 @@ def test_a_quarrel_makes_talks_hostile_until_there_is_peace(engine, monkeypatch)
     kara, lara = person(engine, "Kara"), person(engine, "Lara")
     conflicts = engine.conflict_system
     monkeypatch.setattr(conflicts, "_tension", lambda *_: 1.0)
-    (event,) = conflicts.process_daily_conflicts(engine.agents, 1, [talk("Kara", "Lara")], False)
+    (event,) = conflicts.process_daily_conflicts(engine.agents, 1, [talk("Kara", "Lara")], set())
     assert event["type"] == "quarrel" and kara.emotion == "angry"
-    circumstances = engine._circumstances()
+    circumstances = community.morning(engine)[0]
     assert circumstances.quarrel_of("Lara", "Kara").reason == event["reason"]
 
     monkeypatch.setattr("simulife.engine.conflict_system.random.random", lambda: 0.0)
-    (event,) = conflicts.process_daily_conflicts(engine.agents, 2, [talk("Kara", "Lara", bond="closer")], False)
+    (event,) = conflicts.process_daily_conflicts(engine.agents, 2, [talk("Kara", "Lara", bond="closer")], set())
     assert event["type"] == "peace" and conflicts.active_conflicts == {}
     assert lara.emotion == "relieved"
 
@@ -79,7 +80,7 @@ def test_a_quarrel_nobody_ends_becomes_a_grudge_but_family_stays_family(engine, 
     monkeypatch.setattr("simulife.engine.conflict_system.random.random", lambda: 1.0)
     for a, b, word in (("Lara", "Aedan", "brother"), ("Theron", "Nyla", "rival")):
         engine.conflict_system.active_conflicts = {pair(a, b): Quarrel((a, b), "a knife", 0)}
-        (event,) = engine.conflict_system.process_daily_conflicts(engine.agents, DAYS_UNTIL_GRUDGE, [], False)
+        (event,) = engine.conflict_system.process_daily_conflicts(engine.agents, DAYS_UNTIL_GRUDGE, [], set())
         assert event["type"] == "grudge"
         assert person(engine, a).relationships[b] == word
 
@@ -158,7 +159,7 @@ def test_a_song_dies_with_the_last_one_who_knows_it(engine):
     works.artifacts["2"] = Artifact("painting", "the hunt", "Nyla", 0, ["Nyla"])
     assert works.told() == ["song of the first snow"]
     person(engine, "Nyla").is_alive = False
-    (lost,) = works.process_daily_artifacts(engine.agents, 1, [], [], [])
+    (lost,) = works.process_daily_artifacts(engine.agents, 1, [], [], {}, {})
     assert lost["news"] == "Nobody knows the song of the first snow any more"
     assert works.told() == [] and not works.artifacts["2"].lost
 
@@ -166,7 +167,7 @@ def test_a_song_dies_with_the_last_one_who_knows_it(engine):
 def test_people_make_things_about_what_happened(engine):
     engine._announce(["Elan"], "birth", "Elan was born")
     maker, works = person(engine, "Nyla"), engine.cultural_artifact_system
-    made = [works._make(maker, "study", 1, engine.world.events, []) for _ in range(30)]
+    made = [works._make(maker, "study", 1, engine.world.events, [], []) for _ in range(30)]
     assert any(text and "the birth of Elan" in text for text in made)
 
 

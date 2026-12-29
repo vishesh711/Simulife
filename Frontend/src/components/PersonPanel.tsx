@@ -23,10 +23,14 @@ interface Props {
   onSelect: (name: string) => void;
   /** Names of people who can be followed */
   living: Set<string>;
+  /** What they want to begin and ask the others about */
+  plan?: { wish: string; why: string; along: string[]; leaving: boolean };
+  /** The village they live in, if there is more than one */
+  home?: string;
 }
 
 /** Who someone is, how they feel and what they remember. */
-export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) => (
+export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, home }: Props) => (
   <aside className="panel person-panel" aria-label={`About ${agent.name}`}>
     <header>
       <div>
@@ -34,6 +38,7 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) 
         <p className="quiet">
           {agent.calling && `${agent.calling[0].toUpperCase()}${agent.calling.slice(1)}, `}
           {agent.age} years old, feels {agent.emotion}
+          {home && `, lives in ${home}`}
         </p>
       </div>
       <button className="icon-button" onClick={onClose} aria-label="Back to the village">
@@ -44,6 +49,23 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living }: Props) 
     <p className="person-doing">{doing}</p>
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
+    {plan && (
+      <p>
+        {agent.name} wants to {plan.wish}, because {plan.why}.{' '}
+        {plan.leaving
+          ? `They wait for spring to leave with ${plan.along.join(', ')}.`
+          : plan.along.length
+            ? `${plan.along.join(', ')} will come along.`
+            : 'Nobody has agreed yet.'}
+      </p>
+    )}
+    {agent.lifePurpose && (
+      <p>
+        Lives to {agent.lifePurpose.text}
+        <span className="quiet">, after {agent.lifePurpose.because}</span>
+      </p>
+    )}
+    {agent.keepsUp.length > 0 && <p>Keeps up {agent.keepsUp.join(' and ')}.</p>}
     <p className="quiet">{agent.traits.join(', ')}</p>
     {agent.quarrels.map((quarrel) => (
       <p key={quarrel.with} className="failure">

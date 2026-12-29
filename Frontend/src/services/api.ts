@@ -32,13 +32,7 @@ export interface SimulationState {
   };
   /** Why the last automatic save failed, if it did */
   saveProblem: string | null;
-  civilisation: {
-    /** Such as "Age of farmers" */
-    age: string;
-    /** How many huts have replaced tents */
-    homes: number;
-    discoveries: Discovery[];
-  };
+  civilisation: Civilisation;
   /** Failures so far, by engine system */
   systemErrors: Record<string, number>;
   /** The language model that writes the talks, or null if they are composed; and why it failed today, if it did */
@@ -50,8 +44,39 @@ export interface SimulationState {
     /** Why it did not decide today */
     planProblem: string | null;
   };
+  /** Every place where people live or lived, the first one first. Their ids are their places in this list. */
+  villages: VillageState[];
+  /** What somebody wants to begin and is asking the others about */
+  plans: { by: string; wish: string; why: string; along: string[]; leaving: boolean }[];
+  /** What a village will tell its grandchildren about */
+  memorableDays: { day: number; village: number; news: string }[];
   /** Stories, songs and things people made */
   works: { day: number; kind: string; subject: string; creator: string; lost: boolean }[];
+}
+
+export interface Civilisation {
+  /** Such as "Age of farmers" */
+  age: string;
+  /** How many huts have replaced tents */
+  homes: number;
+  discoveries: Discovery[];
+}
+
+export interface VillageState {
+  id: number;
+  name: string;
+  /** Who started it and why, or null for the first one */
+  founder: string | null;
+  why: string | null;
+  founded: number;
+  population: number;
+  abandoned: boolean;
+  civilisation: Civilisation;
+  /** What its people keep up together, such as a council */
+  institutions: { kind: string; title: string; members: string[]; since: number }[];
+  /** How many of its people died */
+  stones: number;
+  neighbours: { name: string; visits: number; trades: number; promised: boolean; dispute: string | null }[];
 }
 
 /** One part of the village's way, such as "Families", with what has to happen first */
@@ -80,6 +105,10 @@ export interface Agent {
   age: number;
   gender: string;
   location: string;
+  /** The village they live in */
+  village: number;
+  /** The village they sleep in, if it is not their own */
+  guestOf: number | null;
   groups: string[];
   health: number;
   energy: number;
@@ -100,7 +129,10 @@ export interface Agent {
   relationships: Record<string, string>;
   partner: string | null;
   skills: Record<string, number>;
-  lifePurpose: string | null;
+  /** What they live for; `text` fits after "lives to" and `because` after "after" */
+  lifePurpose: { text: string; since: number; because: string } | null;
+  /** What they do together with others, such as "the council" */
+  keepsUp: string[];
   memoriesCount: number;
   recentMemories: string[];
 }
@@ -123,6 +155,9 @@ export interface Activity {
   end: number;
   description: string;
   conversation: string | null;
+  village: number;
+  /** The village they walked here from, or null */
+  came_from: number | null;
 }
 
 export interface Conversation {
@@ -133,6 +168,9 @@ export interface Conversation {
   end: number;
   topic: string;
   tone: 'warm' | 'neutral' | 'hostile';
+  village: number;
+  /** Such as "council" or "feast", or empty */
+  occasion: string;
   lines: { speaker: string; text: string }[];
 }
 
