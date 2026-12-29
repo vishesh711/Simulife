@@ -12,8 +12,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000, // Data is fresh for 1 second
-      retry: 1,
-      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000), // Exponential backoff
+      retry: false, // Live queries poll, so the next poll is the retry
     },
   },
 })

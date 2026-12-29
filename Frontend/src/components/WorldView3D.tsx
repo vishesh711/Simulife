@@ -205,11 +205,12 @@ function Mountains() {
 function AgentSphere({ agent, color, onClick }: { agent: Agent; color: string; onClick: () => void }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
+  const [worldX, worldZ] = toWorld(agent.position);
   
   useFrame((state) => {
     if (meshRef.current) {
-      // Floating animation
-      meshRef.current.position.y = Math.sin(state.clock.elapsedTime * 2 + parseInt(agent.id)) * 0.2 + 1;
+      // Floating animation, out of step with the neighbours
+      meshRef.current.position.y = Math.sin(state.clock.elapsedTime * 2 + worldX) * 0.2 + 1;
       
       // Gentle rotation
       meshRef.current.rotation.y = state.clock.elapsedTime * 0.5;
@@ -219,8 +220,6 @@ function AgentSphere({ agent, color, onClick }: { agent: Agent; color: string; o
       meshRef.current.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.1);
     }
   });
-
-  const [worldX, worldZ] = toWorld(agent.position);
 
   return (
     <group position={[worldX, 0, worldZ]}>

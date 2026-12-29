@@ -70,7 +70,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. The simulation starts paused on day 0. Press **Start**, or **Step one day**.
+Open http://localhost:5173. The simulation starts paused on day 0. Press **Play**, or **Step one day**.
 
 ### Tests
 
