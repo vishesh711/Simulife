@@ -40,10 +40,6 @@ from .generational_culture_system import GenerationalCultureSystem
 from .economic_emergence_system import EconomicEmergenceSystem
 from .cultural_movements_system import CulturalMovementsSystem
 from .crisis_response_system import CrisisResponseSystem
-# Phase 9: Advanced AI & Meta-Cognition Systems
-from .self_awareness_system import SelfAwarenessSystem
-from .meta_cognition_system import MetaCognitionSystem
-from .consciousness_metrics_system import ConsciousnessMetricsSystem
 # Phase 10: Love & Romance System
 from .love_romance_system import LoveRomanceSystem
 # Phase 10: Deep Human Emotions & Life Purpose Systems
@@ -56,6 +52,8 @@ from .undertakings import Undertakings
 from .institutions import Institutions
 from .neighbours import Neighbours
 from .purposes import Purposes
+from .struggles import Struggles
+from .households import Households
 from .memorable_days import MemorableDays
 # Phase Detection System
 from .phases import Phases
@@ -70,6 +68,8 @@ NEWER_SYSTEMS = {
     "undertakings": Undertakings,
     "institutions": Institutions,
     "purposes": Purposes,
+    "struggles": Struggles,
+    "households": Households,
     "memorable_days": MemorableDays,
 }
 
@@ -131,11 +131,6 @@ class SimulationEngine:
         self.cultural_movements_system = CulturalMovementsSystem()
         self.crisis_response_system = CrisisResponseSystem()
         
-        # Initialize Phase 9: Advanced AI & Meta-Cognition systems
-        self.self_awareness_system = SelfAwarenessSystem()
-        self.meta_cognition_system = MetaCognitionSystem()
-        self.consciousness_metrics_system = ConsciousnessMetricsSystem()
-        
         # Initialize Phase 10: Deep Human Emotions & Life Purpose systems
         self.love_romance_system = LoveRomanceSystem()
         self.family_bonds_system = DeepFamilyBondsSystem()
@@ -145,6 +140,8 @@ class SimulationEngine:
         self.undertakings = Undertakings()
         self.institutions = Institutions()
         self.purposes = Purposes()
+        self.struggles = Struggles()
+        self.households = Households()
         self.memorable_days = MemorableDays()
         
         # Initialize Phase Detection System
@@ -235,8 +232,18 @@ class SimulationEngine:
                 self._announce([a, b], event["type"], f"{a} and {b} {event['news']}")
             for name, other in ((a, b), (b, a)):
                 self._leave_mark(name, event["type"], because[event["type"]].format(other))
+            if event["type"] == "grudge":
+                parted = self.households.part(self, [a, b], event["reason"], self.world.current_day)
+                if parted:
+                    self._announce(parted["people"], parted["type"], parted["news"], parted["importance"])
             if event.get("helper"):
                 self._leave_mark(event["helper"], "helped", f"helping {a} and {b} make peace")
+
+    def _courting(self) -> List[str]:
+        """Who did something for the one they love today."""
+        tried = self.daily_life.tried
+        return [one.by for one in self.struggles.open if one.kind == "love" and one.by in tried
+                and one.idea and tried[one.by].first == one.idea.text]
 
     def _mourn(self, death: Dict[str, Any]) -> None:
         """The village hears of a death, and those who were close grieve."""
@@ -603,42 +610,11 @@ class SimulationEngine:
                 crisis_events = []
                 day_summary["crisis_events"] = []
 
-            # Step 9: Process Phase 9: Advanced AI & Meta-Cognition systems
-            # 9a: Process self-awareness and identity development
-            try:
-                self_awareness_events = self.self_awareness_system.process_daily_self_awareness_development(
-                    self.agents, self.world.current_day)
-                day_summary["self_awareness_events"] = self_awareness_events
-            except Exception as e:
-                self._report_error("self-awareness system", e)
-                self_awareness_events = []
-                day_summary["self_awareness_events"] = []
-
-            # 9b: Process meta-cognitive development (thinking about thinking)
-            try:
-                metacognition_events = self.meta_cognition_system.process_daily_metacognitive_development(
-                    self.agents, self.world.current_day)
-                day_summary["metacognition_events"] = metacognition_events
-            except Exception as e:
-                self._report_error("metacognition system", e)
-                metacognition_events = []
-                day_summary["metacognition_events"] = []
-
-            # 9c: Process consciousness measurement and tracking
-            try:
-                consciousness_events = self.consciousness_metrics_system.process_daily_consciousness_measurement(
-                    self.agents, self.world.current_day)
-                day_summary["consciousness_events"] = consciousness_events
-            except Exception as e:
-                self._report_error("consciousness system", e)
-                consciousness_events = []
-                day_summary["consciousness_events"] = []
-
             # Step 10: Process Phase 10: Deep Human Emotions & Life Purpose systems
             # 10a: Process romantic development and love
             try:
                 romance_events = self.love_romance_system.process_daily_romantic_development(
-                    self.agents, self.world.current_day, self.conflict_system.active_conflicts.values())
+                    self.agents, self.world.current_day, self.conflict_system.active_conflicts.values(), self._courting())
                 day_summary["romance_events"] = romance_events
                 for event in romance_events:
                     if event["type"] in ("engagement", "marriage_ceremony"):
@@ -752,10 +728,9 @@ class SimulationEngine:
                                       len(disease_events) + len(population_events) + len(cultural_transmission_events) +
                                       len(economic_events) + len(movement_events) +
                                       len(crisis_events) +
-                                      len(self_awareness_events) + len(metacognition_events) + len(consciousness_events) +
                                       len(romance_events) + len(family_events) + len(emotional_events))
                     
-                    print(f"   📊 {total_activities} total activities: {len(interactions)} interactions, {len(world_events)} events, {len(cultural_events)} cultural, {len(resource_events)} resource, {len(environmental_events)} environmental, {len(skill_events)} skill, {len(specialization_events)} specialization, {len(conflict_events)} conflict, {len(artifact_events)} artifact, {len(group_events)} group, {len(technology_events)} technology, {len(aging_events)} aging, {len(disease_events)} disease, {len(population_events)} population, {len(cultural_transmission_events)} cultural transmission, {len(economic_events)} economic, {len(movement_events)} movement, {len(crisis_events)} crisis, {len(self_awareness_events)} self-awareness, {len(metacognition_events)} metacognition, {len(consciousness_events)} consciousness, {len(romance_events)} romance, {len(family_events)} family, {len(emotional_events)} emotional")
+                    print(f"   📊 {total_activities} total activities: {len(interactions)} interactions, {len(world_events)} events, {len(cultural_events)} cultural, {len(resource_events)} resource, {len(environmental_events)} environmental, {len(skill_events)} skill, {len(specialization_events)} specialization, {len(conflict_events)} conflict, {len(artifact_events)} artifact, {len(group_events)} group, {len(technology_events)} technology, {len(aging_events)} aging, {len(disease_events)} disease, {len(population_events)} population, {len(cultural_transmission_events)} cultural transmission, {len(economic_events)} economic, {len(movement_events)} movement, {len(crisis_events)} crisis, {len(romance_events)} romance, {len(family_events)} family, {len(emotional_events)} emotional")
             except Exception as e:
                 self._report_error("statistics", e)
 
@@ -958,6 +933,8 @@ class SimulationEngine:
             compatible, _, _ = self.genetic_disease_system.check_reproduction_compatibility(agent1, agent2)
             if not compatible and random.random() < 0.5:
                 continue  # Reduced chance if genetic issues
+            if random.random() > self.households.readiness(agent1, agent2, self):
+                continue  # At least one of them does not want a child now
             
             pregnancy_data = self.family_manager.attempt_reproduction(
                 agent1, agent2, self.world.current_day, self)

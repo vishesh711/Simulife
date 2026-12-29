@@ -48,6 +48,9 @@ REPLACED = {
         "civilizational_milestones_system",
         "inter_group_diplomacy_system",
         "life_purpose_system",
+        "self_awareness_system",
+        "meta_cognition_system",
+        "consciousness_metrics_system",
     )
 }
 

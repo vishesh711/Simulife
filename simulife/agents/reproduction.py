@@ -446,7 +446,7 @@ class FamilyManager:
             return None
         
         # Tried every day, this means a few months for a healthy young couple
-        base_chance = 0.012
+        base_chance = 0.018
         
         # Modify chance based on health, age, and fertility
         health_modifier = (agent1.health + agent2.health) / 2

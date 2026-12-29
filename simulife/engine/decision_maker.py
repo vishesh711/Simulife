@@ -36,6 +36,12 @@ Decide as that person would, from their character, mood, aims, relationships and
   Choose what follows from what they went through and from who they were. The same loss makes one person gentle and another bitter.
 - "decides" is only for those who have to DECIDE something. It is "yes" or "no". Leaving friends behind is hard, and so is staying where one is unhappy.
   Answer as that person would. Many people say no to what others dream of.
+- "tries" is only for someone who is READY TO TRY SOMETHING. It says what they try this afternoon to solve what they rack their brains over:
+  a concrete deed with things they have, at most 10 words, beginning with a word in -ing. Build on what failed before, and never repeat it. You do not know whether it works.
+- "gives_up": true is only for someone who has failed and has had enough. "gives_up": false is for someone who is CLOSE TO GIVING UP but goes on.
+  Patient, proud and stubborn people go on for a long time, and a few never stop. Others know when to let go.
+- "believes" is only for someone who racks their brains over a question without an answer and has now found one they can live with:
+  a short statement that fits after "believes that", as early humans might have seen it. Leave it out as long as they are still searching.
 - Use only the people, work and facts given.
 
 Answer with JSON only, in this form, with one entry for every person:
@@ -53,6 +59,9 @@ class Plan:
     aim: str = ""
     becomes: str = ""  # who they are from now on, for those at a turning point
     decides: Optional[bool] = None  # yes or no, for those who have to make up their mind
+    tries: str = ""  # their own idea for what they try today, fits after "tries"
+    gives_up: Optional[bool] = None  # whether they have had enough of what will not work
+    believes: str = ""  # an answer they have found, fits after "believes that"
 
 
 def plan_day(
@@ -104,7 +113,27 @@ def read_plan(row: Dict[str, Any], name: str, names: Dict[str, str], work: Dict[
         aim=aim[:1].lower() + aim[1:] if 2 <= len(aim.split()) <= 12 else "",
         becomes=word(row.get("becomes")) if word(row.get("becomes")) in TRAITS else "",
         decides=decides,
+        tries=read_try(row.get("tries")),
+        gives_up=row.get("gives_up") if isinstance(row.get("gives_up"), bool) else None,
+        believes=read_belief(row.get("believes")),
     )
+
+
+def read_try(value: Any) -> str:
+    """Something that fits after "tries", or nothing."""
+    text = one_line(value, 90).rstrip(".")
+    words = text.split()
+    if not 2 <= len(words) <= 14 or words[0].lower() in ("i", "he", "she", "they"):
+        return ""
+    text = text[:1].lower() + text[1:]
+    return text if words[0].lower().endswith("ing") or words[0].lower() == "to" else f"to {text}"
+
+
+def read_belief(value: Any) -> str:
+    text = one_line(value, 120).rstrip(".")
+    text = text[5:] if text.lower().startswith("that ") else text
+    first = text.partition(" ")[0]
+    return (text if first == "I" else text[:1].lower() + text[1:]) if len(text.split()) >= 3 else ""
 
 
 def word(value: Any) -> str:

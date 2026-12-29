@@ -44,7 +44,7 @@ KINDS: Dict[str, Kind] = {
         "leave something behind that lasts",
         {"build": 0.6, "craft": 0.6, "wood": 0.2},
         ("practical", "patient", "proud", "creative"),
-        ("mastery", "making", "calling"),
+        ("mastery", "making", "calling", "solved"),
     ),
     "understand": Kind(
         "understand how the world works",

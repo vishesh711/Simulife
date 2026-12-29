@@ -172,6 +172,71 @@ export const Chronicle = ({ state, events, onClose }: Props) => {
         </ul>
       </section>
 
+      {state.solutions.length > 0 && (
+        <section>
+          <h3>What they worked out</h3>
+          <ul className="entries">
+            {[...state.solutions].reverse().map((solution) => (
+              <li key={`${solution.id}${solution.village}`}>
+                <span className="quiet">Day {solution.day}</span>
+                <span>
+                  <strong>{sentence(solution.question)}</strong>
+                  <br />
+                  {solution.by} found it out by {solution.way}
+                  {several && <span className="quiet"> ({placeOf(solution.village)})</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {state.unsolved.length > 0 && (
+        <section>
+          <h3>What nobody has solved yet</h3>
+          <ul className="entries">
+            {state.unsolved.map((one) => {
+              const tries = `${one.attempts.length} ${one.attempts.length === 1 ? 'try' : 'tries'}`;
+              const last = one.attempts[one.attempts.length - 1];
+              return (
+                <li key={`${one.kind}${one.question}${one.village}`}>
+                  <span className="quiet">Day {one.since}</span>
+                  <span>
+                    <strong>{sentence(one.question)}</strong>
+                    <br />
+                    {one.gaveUp
+                      ? `${one.by} gave up after ${tries}`
+                      : one.sworn
+                        ? `${one.by} will not give up, after ${tries}`
+                        : `${one.by} is at it, after ${tries}`}
+                    <span className="quiet">
+                      . Last: {last.way}, but {last.came}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {state.beliefs.length > 0 && (
+        <section>
+          <h3>What they believe</h3>
+          <ul className="entries beliefs">
+            {state.beliefs.map((belief) => (
+              <li key={`${belief.question}${belief.answer}`}>
+                <span className="quiet">{sentence(belief.question)}</span>
+                <span>
+                  {sentence(belief.answer)}
+                  <span className="quiet">: {belief.heldBy.join(', ')}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {state.works.length > 0 && (
         <section>
           <h3>What they made</h3>

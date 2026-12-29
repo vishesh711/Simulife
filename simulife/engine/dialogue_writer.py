@@ -33,6 +33,7 @@ Below are the villagers and today's talks, in the order they happen. Write what 
 - Each voice is different and fits the person's age, character and mood. Show traits, never name them.
 - People react to what was just said. They may disagree, tease, change the subject or keep something to themselves.
 - What someone thought this morning may slip out, or be hidden.
+- Whoever racks their brains over something talks about it as people do: proud, embarrassed, or not at all. Others help, doubt or laugh.
 - Build on what they remember of each other. Do not repeat an earlier talk.
 - People know only what has already happened at that hour, and nothing about our time. No word or comparison from a later age.
 - Use only the villagers and facts given. Do not invent deaths, births, disasters or new people.
@@ -167,7 +168,7 @@ def spark(talk: Any, activities: List[Any], circumstances: Any = None, used: Opt
     """Why two people start talking, and what each of them did just before. Avoids the ideas in `used`."""
     if circumstances:
         occasion = next((g for g in circumstances.gatherings if g.occasion == talk.occasion), None)
-        asking = talk.occasion == "asking" and circumstances.asking_between(*talk.participants)
+        asking = talk.occasion in ("asking", "help", "child") and circumstances.asking_between(*talk.participants)
         if occasion or asking:
             return (occasion or asking).spark
     a, b = random.sample(talk.participants, 2)
@@ -215,6 +216,8 @@ def describe_state(agent: Any, circumstances: Any = None) -> str:
         life += f" Known as a {calling}." if calling else ""
         life += f" Lives to {purpose}." if purpose else ""
         life += f" {change[:1].upper()}{change[1:]}." if change else ""
+        mind = circumstances.minds.get(agent.name)
+        life += f" {mind}" if mind else ""
         life += f" Quarrels with {' and with '.join(quarrels)}." if quarrels else ""
     return (
         f"- {agent.name}, {agent.gender}, {agent.age}. {', '.join(agent.traits)}. "

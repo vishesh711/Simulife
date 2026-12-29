@@ -477,6 +477,9 @@ SimuLife is a sophisticated multi-agent LLM simulation where AI agents live, lea
 ---
 
 ### Phase 9: Advanced AI & Meta-Cognition ✅ 100% COMPLETE
+
+> **Replaced.** The three systems below only wrote template texts and scores, and have been removed. What people think, try and believe now comes from their own lives: see `simulife/engine/struggles.py` and `simulife/engine/households.py`.
+
 **Goal**: Implement the ultimate evolution of AI consciousness - meta-cognitive abilities, self-awareness, and advanced consciousness metrics
 
 **Accomplishments**:

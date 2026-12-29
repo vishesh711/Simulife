@@ -37,11 +37,6 @@ from .economic_emergence_system import EconomicEmergenceSystem, MarketType, Curr
 from .cultural_movements_system import CulturalMovementsSystem, MovementType, MovementStage, BeliefIntensity, PropagationMethod, CulturalBelief, CulturalMovement, CulturalConflict
 from .crisis_response_system import CrisisResponseSystem, CrisisType, CrisisSeverity, ResponsePhase, ResponseStrategy, ResponseEffectiveness, SocietalCrisis, CrisisResponse, ResilienceCapacity
 
-# Phase 9: Advanced AI & Meta-Cognition Systems
-from .self_awareness_system import SelfAwarenessSystem, IdentityAspect, SelfReflectionType, ConsciousnessLevel, IdentityComponent, SelfReflection, IdentityCrisis, SelfModel
-from .meta_cognition_system import MetaCognitionSystem, CognitiveProcess, MetaCognitiveSkill, CognitiveBias, MetaCognitiveInsight, CognitiveBiasRecognition, MetaCognitiveStrategy, ThinkingPattern, MetaCognitiveProfile
-from .consciousness_metrics_system import ConsciousnessMetricsSystem, ConsciousnessAspect, ConsciousnessEvent, ConsciousnessProfile, ConsciousnessBreakthrough, ExistentialMoment, CollectiveConsciousnessEvent
-
 # Phase 10: Deep Human Emotions & Life Purpose Systems
 from .love_romance_system import LoveRomanceSystem, RelationshipStatus, CourtshipStyle, LoveLanguage, RomanticAttraction, RomanticRelationship, MarriageEvent
 from .family_bonds_system import DeepFamilyBondsSystem, FamilyRole, BondType, TraditionType, FamilyBond, FamilyTradition, WisdomTransmission
@@ -56,6 +51,8 @@ from .undertakings import Undertaking, Undertakings
 from .institutions import Institution, Institutions
 from .neighbours import Neighbours
 from .purposes import Purpose, Purposes
+from .struggles import Belief, Struggle, Struggles
+from .households import Households
 from .memorable_days import MemorableDay, MemorableDays
 
 __all__ = [
@@ -144,31 +141,6 @@ __all__ = [
     'SocietalCrisis',
     'CrisisResponse',
     'ResilienceCapacity',
-    # Phase 9 Systems
-    'SelfAwarenessSystem',
-    'IdentityAspect',
-    'SelfReflectionType',
-    'ConsciousnessLevel',
-    'IdentityComponent',
-    'SelfReflection',
-    'IdentityCrisis',
-    'SelfModel',
-    'MetaCognitionSystem',
-    'CognitiveProcess',
-    'MetaCognitiveSkill',
-    'CognitiveBias',
-    'MetaCognitiveInsight',
-    'CognitiveBiasRecognition',
-    'MetaCognitiveStrategy',
-    'ThinkingPattern',
-    'MetaCognitiveProfile',
-    'ConsciousnessMetricsSystem',
-    'ConsciousnessAspect',
-    'ConsciousnessEvent',
-    'ConsciousnessProfile',
-    'ConsciousnessBreakthrough',
-    'ExistentialMoment',
-    'CollectiveConsciousnessEvent',
     # Phase 10 Systems
     'LoveRomanceSystem',
     'RelationshipStatus',
@@ -196,4 +168,6 @@ __all__ = [
     # What people make of their lives together
     'Settlements', 'Village', 'Undertakings', 'Undertaking', 'Institutions', 'Institution',
     'Neighbours', 'Purposes', 'Purpose', 'MemorableDays', 'MemorableDay',
+    # What goes on inside them
+    'Struggles', 'Struggle', 'Belief', 'Households',
 ]

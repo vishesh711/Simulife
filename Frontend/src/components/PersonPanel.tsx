@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import type { Agent } from '@/services/api';
+import type { Agent, Struggle } from '@/services/api';
 
 const Level = ({ label, value }: { label: string; value: number }) => (
   <div className="level">
@@ -15,6 +15,30 @@ const strongest = (levels: Record<string, number>, count: number) =>
     .slice(0, count);
 
 const readable = (name: string) => name.replace(/_/g, ' ');
+
+const PRIVATE = ['love', 'peace', 'friend', 'ill', 'grief', 'child', 'home', 'self'];
+
+const whereItStands = ({ by, attempts, helper, sworn, after }: Struggle) =>
+  [
+    after && `${after} gave up on this before.`,
+    helper && `${helper} helps.`,
+    sworn ? `${by} will not give up.` : attempts.length === 0 && 'Still thinking about where to begin.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+const howItEnded = ({ solved, gaveUp, ended }: Struggle) =>
+  solved ? `Day ${ended}: found a way` : gaveUp ? `Day ${ended}: gave up` : `Day ${ended}: it no longer mattered`;
+
+const Tries = ({ of }: { of: Struggle }) => (
+  <ul className="tries">
+    {of.attempts.slice(-4).map((attempt) => (
+      <li key={attempt.day} className={attempt.well ? 'well' : undefined}>
+        <span className="quiet">Day {attempt.day}</span> Tried {attempt.way}, {attempt.well ? 'and' : 'but'} {attempt.came}.
+      </li>
+    ))}
+  </ul>
+);
 
 interface Props {
   agent: Agent;
@@ -49,6 +73,11 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
     <p className="person-doing">{doing}</p>
     {agent.thought && <p className="thought">“{agent.thought}”</p>}
     {agent.currentGoal && <p>Wants to {agent.currentGoal.replace(/^to /, '')}.</p>}
+    {agent.childWish && (
+      <p>
+        {agent.name} {agent.childWish}.
+      </p>
+    )}
     {plan && (
       <p>
         {agent.name} wants to {plan.wish}, because {plan.why}.{' '}
@@ -73,9 +102,48 @@ export const PersonPanel = ({ agent, doing, onClose, onSelect, living, plan, hom
       </p>
     ))}
 
+    {agent.struggles.length > 0 && (
+      <section>
+        <h3>What will not leave them alone</h3>
+        {agent.struggles.map((one) => (
+          <div key={`${one.kind}${one.question}`} className="struggle">
+            <p>
+              <strong>
+                {PRIVATE.includes(one.kind) ? 'Wonders' : 'Wants to find out'} {one.question}
+              </strong>
+              <span className="quiet">, because {one.because}</span>
+            </p>
+            <Tries of={one} />
+            {whereItStands(one) && <p className="quiet">{whereItStands(one)}</p>}
+          </div>
+        ))}
+      </section>
+    )}
+
+    {agent.believes.length > 0 && <p>Believes that {agent.believes.join(', and that ')}.</p>}
+
     <Level label="Health" value={agent.health} />
     <Level label="Energy" value={agent.energy} />
     <Level label="Contentment" value={agent.lifeSatisfaction} />
+
+    {agent.pastStruggles.length > 0 && (
+      <section>
+        <h3>What they went through</h3>
+        {[...agent.pastStruggles].reverse().map((one) => (
+          <details key={`${one.since}${one.kind}${one.question}`} className="struggle">
+            <summary>
+              {one.question[0].toUpperCase() + one.question.slice(1)}
+              <span className="quiet">
+                {' '}
+                {howItEnded(one)}
+                {one.attempts.length > 1 && ` after ${one.attempts.length} tries`}
+              </span>
+            </summary>
+            <Tries of={one} />
+          </details>
+        ))}
+      </section>
+    )}
 
     {agent.changes.length > 0 && (
       <section>

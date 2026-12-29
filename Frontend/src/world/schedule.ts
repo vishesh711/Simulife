@@ -5,7 +5,7 @@
 
 import type { Agent, Conversation, Day, SimulationState } from '@/services/api';
 import {
-  atTheStones, distance, doorOf, FIRE, fireSeat, headingTo, insideHut, inWorld, journey, Place, Point, restingSeat, ROAMING, route, Spot, talkSpot,
+  atTheStones, distance, doorOf, FIRE, fireSeat, headingTo, HUTS, insideHut, inWorld, journey, Place, Point, restingSeat, ROAMING, route, Spot, talkSpot,
   WORK_SPOTS,
 } from './layout';
 
@@ -76,11 +76,19 @@ export class LiveDay {
     agents.forEach((agent) => this.tracks.set(agent.name, this.plan(agent)));
   }
 
-  /** Which bed someone has in a village. Guests come after those who live there. */
+  /** Which bed someone has in a village: `bed % HUTS.length` is the roof they sleep under. */
   private bedOf(agent: Agent, village: number) {
     const residents = this.agents.filter((other) => other.village === village);
+    if (agent.village === village && agent.hut !== null) {
+      const family = residents.filter((other) => other.hut === agent.hut);
+      return agent.hut + family.indexOf(agent) * HUTS.length;
+    }
+    // Everyone else shares the places that belong to nobody. Guests come after those who live there.
     const guests = this.agents.filter((other) => other.village !== village && other.guestOf === village);
-    return [...residents, ...guests, agent].indexOf(agent);
+    const turn = [...residents.filter(({ hut }) => hut === null), ...guests, agent].indexOf(agent);
+    const unowned = HUTS.map((_, hut) => hut).filter((hut) => !residents.some((other) => other.hut === hut));
+    const places = unowned.length ? unowned : HUTS.map((_, hut) => hut);
+    return places[turn % places.length] + Math.floor(turn / places.length) * HUTS.length;
   }
 
   at(name: string, hour: number): Moment | null {
@@ -126,7 +134,7 @@ export class LiveDay {
     let index = this.bedOf(agent, village);
     const count = this.agents.length;
     let here = firstDay ? gatheredSpot(index, count) : insideHut(index);
-    let hour = DAWN + index * 0.06;
+    let hour = DAWN + this.agents.indexOf(agent) * 0.06;
     let walked = 0;
 
     const stay = (until: number, doing: Doing, text: string, tool: string | null = null, talk: Talk | null = null) => {

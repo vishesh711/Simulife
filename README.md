@@ -124,6 +124,19 @@ decides for themselves. If too few agree, nothing comes of it.
 
 Once there is more than one village, their names appear above the list of people. Click one to fly there.
 
+### What will not leave them alone
+
+People question things. What they try can go wrong, and then they think again.
+
+- **Everyday problems**: meat rots, the roof leaks, the wolves come close. Somebody it happens to starts to think about it, tries something where everyone can see it, and mostly fails. A solution makes life easier for the whole village. Some problems take years.
+- **Asking for help**: after a few failures most people ask somebody who is close to them or knows the work. Proud and withdrawn people wait longer.
+- **Giving up, or not**: every failure costs will, and character decides how much. Some give up, and somebody else may go on from what they had already tried. A few swear never to give up.
+- **Questions nobody can answer**: what the stars are, where the dead go. People come to believe something that suits them, tell others about it and disagree.
+- **Themselves**: whether they are any good, how to grow old, how to be a good parent, how to stop being afraid.
+- **Love and family**: they court in ways one can watch, and get their hearts broken. Both partners decide whether they want a child, and talk about it if only one does. Huts belong to the people who live in them, and one can build one's own.
+
+Click a person to see what is on their mind, every try and what came of it. The chronicle lists what the village worked out, what nobody has solved yet, and what people believe. With an AI model, people have their own ideas about what to try, what to believe and when they have had enough. Whether a try works is never the model's choice.
+
 ### Life leaves its marks
 
 - **Learning**: people get better at the work they do, faster next to somebody who knows it well. Whoever keeps doing
