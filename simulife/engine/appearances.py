@@ -173,7 +173,10 @@ def in_words(agent: Any, look: Dict[str, float], grey: float, wounds: List[Any])
         (look["ridge"], "heavy brows"),
         (look["freckles"] * 1.2, "freckles"),
     ]
-    face = [word for strength, word in sorted(remarkable, reverse=True)[:2] if strength > 0.25]
+    remarkable.sort(reverse=True)
+    # One word about each part of the face: nobody has "a broad nose and a hooked nose".
+    striking = {word.split()[-1]: word for _, word in reversed(remarkable)}
+    face = [word for strength, word in remarkable if strength > 0.25 and striking[word.split()[-1]] == word][:2]
     if agent.gender == "male" and beard_of(agent, look) > 0.5:
         face.append("a beard")
     text = f"{body}, with {hair_words(look, grey)}, {eyes_of(look).replace('brownlight', 'light brown').replace('darkbrown', 'dark brown')} eyes"

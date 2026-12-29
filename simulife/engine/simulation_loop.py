@@ -8,10 +8,10 @@ import random
 import time
 import traceback
 import os
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
-from .world_state import WorldState, WorldEvent
+from .world_state import WorldState
 from . import savegame
 from .civilisation import Civilisation
 from .character import CharacterSystem

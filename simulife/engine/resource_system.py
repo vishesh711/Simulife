@@ -4,8 +4,7 @@ Manages resource-based decision making, trade, scarcity effects, and economic pr
 """
 
 import random
-import json
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 from enum import Enum
 

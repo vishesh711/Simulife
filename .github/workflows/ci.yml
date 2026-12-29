@@ -61,7 +61,7 @@ jobs:
           engine.run_day(verbose=False)
           assert engine.world.current_day == 11 and not engine.system_errors, engine.system_errors
           EOF
-      - name: Step the dashboard server from day 0 to day 1
+      - name: Step the server from day 0 to day 1
         run: |
           python api_server.py &
           for _ in $(seq 60); do

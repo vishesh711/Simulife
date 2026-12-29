@@ -1,4 +1,4 @@
-# Everything needed to run the simulation and the dashboard server.
+# Everything needed to run the simulation and its server.
 # pyproject.toml reads this file, so this is the only list to maintain.
 
 # Agent memory
@@ -6,7 +6,7 @@ sentence-transformers>=2.2.2
 faiss-cpu>=1.7.4
 numpy>=1.21.0
 
-# Dashboard server
+# Server
 fastapi>=0.100.0
 uvicorn>=0.20.0
 websockets>=11.0.0

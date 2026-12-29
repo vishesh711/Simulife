@@ -21,7 +21,7 @@ const NEWCOMERS_ARRIVE = 15;
 const MORNING_BEFORE_THE_FIRST_DAY = 7;
 
 /** The hour of the day, from 6 at dawn to 30 at the next one. */
-export const hourOf = (progress: number) =>
+const hourOf = (progress: number) =>
   progress < WAKING_SHARE
     ? DAWN + (progress / WAKING_SHARE) * (NIGHTFALL - DAWN)
     : NIGHTFALL + ((progress - WAKING_SHARE) / (1 - WAKING_SHARE)) * (24 + DAWN - NIGHTFALL);

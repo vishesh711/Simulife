@@ -4,9 +4,7 @@ Enables agents to form families, reproduce, and create multi-generational societ
 """
 
 import random
-import json
 from typing import Dict, List, Any, Optional, Tuple
-from datetime import datetime
 
 
 def born_with(agent: Any) -> List[str]:

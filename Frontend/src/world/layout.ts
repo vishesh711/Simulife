@@ -288,7 +288,7 @@ const roundCorners = (points: Point[]) => {
 };
 
 /** Where the way to the neighbours leaves a place: southwards or northwards, as seen from its own middle. */
-export const GATES = [{ x: 0, z: HALFWAY }, { x: 1, z: -HALFWAY }];
+const GATES = [{ x: 0, z: HALFWAY }, { x: 1, z: -HALFWAY }];
 
 /** The way from a spot in one village to a spot in another, in the world. */
 export const journey = (fromSite: number, from: Point, toSite: number, to: Point): Point[] => {

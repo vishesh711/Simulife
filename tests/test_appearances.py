@@ -85,6 +85,13 @@ def test_words_fit_after_a_name():
             assert "hair" in words and "  " not in words and not words.endswith((" ", ","))
 
 
+def test_nobody_is_said_to_have_two_noses():
+    chance = random.Random(1)
+    someone = type("Someone", (), {"age": 30, "gender": "female", "health": 1.0})()
+    told = [in_words(someone, unlike_anyone("Ona", chance), 0, []) for _ in range(300)]
+    assert any("nose" in words for words in told) and all(words.count("nose") < 2 for words in told)
+
+
 def test_colours_are_colours():
     chance = random.Random(2)
     for _ in range(100):

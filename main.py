@@ -19,7 +19,6 @@ from typing import List
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from simulife.engine.simulation_loop import SimulationEngine
-from simulife.agents.base_agent import BaseAgent
 
 
 def print_welcome():

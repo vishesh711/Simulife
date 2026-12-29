@@ -1,6 +1,6 @@
 """
 SimuLife API Server
-Runs the simulation and serves its real state to the dashboard.
+Runs the simulation and serves its real state to the page.
 
 There is no sample data here on purpose: while no simulation is loaded, every
 data endpoint answers 503 and says why.
@@ -192,7 +192,7 @@ class SimulationRunner:
                 await self.notify()
 
     async def notify(self) -> None:
-        """Tell every connected dashboard that there is new data to fetch."""
+        """Tell every open page that there is new data to fetch."""
         for client in list(self.clients):
             try:
                 await client.send_json({"type": "simulation_update"})
@@ -212,7 +212,7 @@ def saved_progress(save_dir: str, name: str) -> float:
 
 
 def build_snapshot(engine: SimulationEngine) -> Dict[str, Any]:
-    """Collect everything the dashboard shows, straight from the engine."""
+    """Collect everything the page shows, straight from the engine."""
     living = [agent for agent in engine.agents if agent.is_alive]
     return {
         "simulation": describe_simulation(engine, living),

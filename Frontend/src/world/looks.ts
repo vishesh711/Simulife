@@ -34,7 +34,7 @@ const MOST_SCARS = 4;
 
 export const onArm = ({ where }: Wound) => where === 'left arm' || where === 'left hand' || where === 'left shoulder';
 export const onLeg = ({ where }: Wound) => where.startsWith('right ');
-export const onHead = ({ where }: Wound) => where === 'face' || where === 'neck';
+const onHead = ({ where }: Wound) => where === 'face' || where === 'neck';
 
 /** Everything that decides the shape of someone. While this stays the same, nobody needs a new body. */
 export const shapeOf = ({ look }: Agent) => {

@@ -4,8 +4,7 @@ Handles population pressure, resource scarcity, carrying capacity, and survival 
 """
 
 import random
-import math
-from typing import Dict, List, Any, Tuple, Optional
+from typing import Dict, List, Any, Tuple
 from dataclasses import dataclass
 
 

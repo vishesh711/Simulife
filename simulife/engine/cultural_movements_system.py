@@ -5,12 +5,10 @@ that emerge naturally from agent interactions and shared cultural experiences.
 """
 
 import random
-import json
-from typing import Dict, List, Any, Optional, Tuple, Set
-from dataclasses import dataclass, asdict
+from typing import Dict, List, Any, Optional, Set
+from dataclasses import dataclass
 from enum import Enum
 from collections import defaultdict
-import math
 
 
 class MovementType(Enum):

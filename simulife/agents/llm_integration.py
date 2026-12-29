@@ -5,7 +5,7 @@ Provides intelligent decision-making and natural language capabilities.
 
 import os
 import random
-from typing import Dict, List, Any, Optional, Union
+from typing import Dict, List, Any, Optional
 from abc import ABC, abstractmethod
 
 import openai
@@ -18,7 +18,6 @@ class LLMProvider(ABC):
     def generate_response(self, prompt: str, max_tokens: int = 150, 
                          temperature: Optional[float] = None) -> str:
         """Generate a response using the LLM. Raises ModelError if that is not possible."""
-        pass
 
 
 class MockLLMProvider(LLMProvider):

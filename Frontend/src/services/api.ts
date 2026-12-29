@@ -297,13 +297,6 @@ export interface Day {
   encounters: Encounter[];
 }
 
-export interface Wellbeing {
-  couples: number;
-  pregnancies: number;
-  averageHealth: number | null;
-  agentsWithPurpose: number;
-}
-
 export interface SavedWorld {
   name: string;
   savedAt: string;
@@ -344,7 +337,6 @@ export const useSimulationState = () => useLiveQuery<SimulationState>('simulatio
 export const useAgents = () => useLiveQuery<{ agents: Agent[] }>('agents', '/api/agents');
 export const useDay = () => useLiveQuery<Day>('day', '/api/day');
 export const useEvents = () => useLiveQuery<{ events: SimulationEvent[] }>('events', '/api/events?limit=30');
-export const useWellbeing = () => useLiveQuery<Wellbeing>('wellbeing', '/api/wellbeing');
 
 export const useSimulationControl = () => {
   const queryClient = useQueryClient();
