@@ -9,6 +9,8 @@ import os
 import numpy as np
 import json
 import pickle
+from collections import Counter, defaultdict
+from heapq import nlargest
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
@@ -46,6 +48,11 @@ class MemoryManager:
         self.embedding_dim = 384  # Dimension for all-MiniLM-L6-v2
         self.index = faiss.IndexFlatL2(self.embedding_dim)
         self.memories: List[Memory] = []
+        # Kept up to date with every memory, so that looking back stays fast after years
+        self._by_day: Dict[int, List[Memory]] = defaultdict(list)
+        self._by_type: Dict[str, List[Memory]] = defaultdict(list)
+        self._emotions: Counter = Counter()
+        self._total_importance = 0.0
         self.memory_dir = memory_dir
         self.memory_file = os.path.join(memory_dir, f"{agent_name}_memories.json")
         self.index_file = os.path.join(memory_dir, f"{agent_name}_index.faiss")
@@ -69,7 +76,14 @@ class MemoryManager:
         self.index.add(np.array([embedding], dtype=np.float32))
         
         # Add to memory list
+        self._keep(memory)
+    
+    def _keep(self, memory: Memory) -> None:
         self.memories.append(memory)
+        self._by_day[memory.day].append(memory)
+        self._by_type[memory.memory_type].append(memory)
+        self._emotions[memory.emotion] += 1
+        self._total_importance += memory.importance
 
     def recall_memories(self, query: str, top_k: int = 5, 
                        memory_type: Optional[str] = None,
@@ -108,13 +122,10 @@ class MemoryManager:
 
     def get_recent_memories(self, days: int = 3, limit: int = 10) -> List[Memory]:
         """Get recent memories from the last N days."""
-        current_day = max([m.day for m in self.memories]) if self.memories else 0
-        cutoff_day = current_day - days
+        cutoff_day = max(self._by_day, default=0) - days
         
-        recent = [m for m in self.memories if m.day >= cutoff_day]
-        recent.sort(key=lambda x: (x.day, x.importance), reverse=True)
-        
-        return recent[:limit]
+        recent = [m for day, memories in self._by_day.items() if day >= cutoff_day for m in memories]
+        return nlargest(limit, recent, key=lambda x: (x.day, x.importance))
 
     def get_important_memories(self, threshold: float = 0.7, limit: int = 10) -> List[Memory]:
         """Get the most important memories."""
@@ -125,10 +136,7 @@ class MemoryManager:
 
     def get_memories_by_type(self, memory_type: str, limit: int = 10) -> List[Memory]:
         """Get memories of a specific type."""
-        type_memories = [m for m in self.memories if m.memory_type == memory_type]
-        type_memories.sort(key=lambda x: (x.day, x.importance), reverse=True)
-        
-        return type_memories[:limit]
+        return nlargest(limit, self._by_type.get(memory_type, []), key=lambda x: (x.day, x.importance))
 
     def reflect_on_memories(self, reflection_prompt: str) -> str:
         """Create a reflection based on stored memories."""
@@ -172,7 +180,7 @@ class MemoryManager:
                     day=data["day"],
                     memory_type=data["memory_type"]
                 )
-                self.memories.append(memory)
+                self._keep(memory)
         
         # Load FAISS index
         if os.path.exists(self.index_file) and len(self.memories) > 0:
@@ -185,10 +193,8 @@ class MemoryManager:
         
         return {
             "total_memories": len(self.memories),
-            "memory_types": {t: len([m for m in self.memories if m.memory_type == t]) 
-                           for t in set(m.memory_type for m in self.memories)},
-            "avg_importance": sum(m.importance for m in self.memories) / len(self.memories),
-            "emotion_distribution": {e: len([m for m in self.memories if m.emotion == e]) 
-                                   for e in set(m.emotion for m in self.memories)},
-            "day_range": (min(m.day for m in self.memories), max(m.day for m in self.memories))
-        } 
+            "memory_types": {kind: len(memories) for kind, memories in self._by_type.items()},
+            "avg_importance": self._total_importance / len(self.memories),
+            "emotion_distribution": dict(self._emotions),
+            "day_range": (min(self._by_day), max(self._by_day))
+        }

@@ -1295,7 +1295,7 @@ class EconomicEmergenceSystem:
     
     def _calculate_trade_complexity_metrics(self) -> Dict[str, float]:
         """Calculate metrics for trade complexity."""
-        recent_trades = [t for t in self.trade_history if len(self.trade_history) - self.trade_history.index(t) <= 100]
+        recent_trades = self.trade_history[-100:]
         
         if not recent_trades:
             return {"trade_volume": 0, "trade_complexity": 0, "market_trust": 0}

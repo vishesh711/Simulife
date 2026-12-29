@@ -19,6 +19,12 @@ const modelFor = (agent: Agent) => {
 
 const sizeFor = (agent: Agent) => (agent.age < CHILDHOOD_ENDS && !FOUNDERS.has(agent.name) ? lerp(0.62, 1.12, smoothstep(1, 15, agent.age)) : 1);
 
+/** Would this person look different now, having grown up a little? */
+export const outgrown = (before: Agent, now: Agent) => modelFor(before) !== modelFor(now) || sizeFor(before) !== sizeFor(now);
+
+const seedOf = (name: string) => seededRandom([...name].reduce((sum, letter) => sum * 31 + letter.charCodeAt(0), 7) | 0);
+const DYES = ['#ffffff', '#c98f6b', '#8fa3b8', '#a9b07c', '#b87f7f', '#d6bd84', '#8d9a94', '#a58bb0'];
+
 const wood = new THREE.MeshStandardMaterial({ color: '#6d4f33', roughness: 0.9 });
 const iron = new THREE.MeshStandardMaterial({ color: '#6c6e72', roughness: 0.45, metalness: 0.8 });
 const wicker = new THREE.MeshStandardMaterial({ color: '#a5814e', roughness: 1 });
@@ -86,7 +92,24 @@ export class Wardrobe {
   async dress(agent: Agent) {
     const name = modelFor(agent);
     if (!this.models.has(name)) this.models.set(name, this.load(name));
-    return clone(await this.models.get(name)!);
+    const body = clone(await this.models.get(name)!);
+    if (!FOUNDERS.has(agent.name)) this.tellApart(body, agent.name);
+    return body;
+  }
+
+  /** People who share a body wear their own colours. */
+  private tellApart(body: THREE.Object3D, name: string) {
+    const pick = seedOf(name);
+    body.traverse((object) => {
+      const mesh = object as THREE.SkinnedMesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      if (material.name !== 'clothes' && material.name !== 'hair') return;
+      mesh.material = material.clone();
+      const color = (mesh.material as THREE.MeshStandardMaterial).color;
+      if (material.name === 'clothes') color.multiply(new THREE.Color(DYES[Math.floor(pick() * DYES.length)]));
+      else color.multiplyScalar(lerp(0.5, 1.5, pick()));
+    });
   }
 
   private async load(name: string) {
@@ -119,7 +142,7 @@ export class Villager extends THREE.Group {
 
   constructor(readonly agent: Agent, readonly model: THREE.Object3D) {
     super();
-    this.seed = seededRandom([...agent.name].reduce((sum, letter) => sum * 31 + letter.charCodeAt(0), 7) | 0)();
+    this.seed = seedOf(agent.name)();
     this.body = new Body(model);
     this.size = sizeFor(agent);
     this.scale.setScalar(this.size);

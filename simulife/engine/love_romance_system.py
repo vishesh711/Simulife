@@ -13,7 +13,7 @@ from collections import defaultdict
 import math
 
 
-class RelationshipStatus(Enum):
+class RelationshipStatus(str, Enum):
     """Stages of romantic relationships."""
     SINGLE = "single"
     ATTRACTED = "attracted"           # One-sided attraction
@@ -163,10 +163,14 @@ class LoveRomanceSystem:
         
         # Configuration
         self.attraction_base_chance = 0.1          # Base chance per day of attraction
-        self.compatibility_threshold = 0.6        # Minimum for romantic interest
+        self.compatibility_threshold = 0.45       # Minimum for romantic interest
         self.courtship_success_rate = 0.3         # Base courtship success chance
         self.marriage_readiness_age = 18          # Minimum age for marriage
         self.relationship_decay_rate = 0.05       # How fast relationships can deteriorate
+        self.courtship_patience = 12              # Attempts before giving up on someone
+        self.days_until_engagement = 90           # Days a couple is together before engagement
+        self.mourning_days = 360                  # Days before the widowed look at anyone else
+        self.widowed_since: Dict[str, int] = {}
         
         # Initialize cultural defaults
         self._initialize_cultural_defaults()
@@ -196,6 +200,8 @@ class LoveRomanceSystem:
         """Process all romantic developments for a single day."""
         events = []
         
+        self._part_from_the_dead(agents, current_day)
+        
         # Phase 1: New romantic attractions
         attraction_events = self._process_new_attractions(agents, current_day)
         events.extend(attraction_events)
@@ -216,26 +222,56 @@ class LoveRomanceSystem:
         maintenance_events = self._process_relationship_maintenance(agents, current_day)
         events.extend(maintenance_events)
         
-        # Phase 6: Family planning and reproduction
-        reproduction_events = self._process_family_planning(agents, current_day)
-        events.extend(reproduction_events)
-        
         # Update statistics
         self._update_romance_statistics(agents, current_day)
         
         return events
     
+    def _is_free(self, agent: Any, current_day: int) -> bool:
+        """Alive, grown up, without a partner and not in mourning."""
+        mourning = current_day - self.widowed_since.get(agent.name, -self.mourning_days) < self.mourning_days
+        return (agent.is_alive and agent.age >= self.marriage_readiness_age
+                and not agent.romantic_partner and not mourning)
+    
+    @staticmethod
+    def _drawn_to(agent: Any) -> List[str]:
+        """The genders a person falls in love with. Settled once, and theirs for life."""
+        preferences = agent.romantic_life["attraction_preferences"]
+        if "genders" not in preferences:
+            other = "male" if agent.gender == "female" else "female"
+            preferences["genders"] = random.choices([[other], [agent.gender], [other, agent.gender]], [90, 5, 5])[0]
+        return preferences["genders"]
+    
+    @staticmethod
+    def _set_status(agent1: Any, agent2: Any, status: RelationshipStatus, word: str) -> None:
+        """Keep both people's records, and how they see each other, in step with the couple."""
+        for agent, partner in ((agent1, agent2), (agent2, agent1)):
+            agent.relationship_status = status
+            agent.romantic_partner = partner.name
+            agent.relationships[partner.name] = word
+    
+    def _part_from_the_dead(self, agents: List[Any], current_day: int) -> None:
+        """End the relationships of those who died. Their partners are widowed."""
+        for relationship_id, relationship in list(self.active_relationships.items()):
+            couple = [self._get_agent_by_name(agents, name) for name in (relationship.partner1, relationship.partner2)]
+            if all(agent and agent.is_alive for agent in couple):
+                continue
+            del self.active_relationships[relationship_id]
+            for agent in couple:
+                if agent and agent.is_alive:
+                    agent.relationship_status = RelationshipStatus.WIDOWED
+                    agent.romantic_partner = None
+                    self.widowed_since[agent.name] = current_day
+    
     def _process_new_attractions(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
         """Handle formation of new romantic attractions."""
         events = []
         
-        eligible_agents = [a for a in agents if a.is_alive and a.age >= 16]
+        eligible_agents = [a for a in agents if self._is_free(a, current_day)]
         
         for agent in eligible_agents:
-            # Skip if already in committed relationship
-            if hasattr(agent, 'relationship_status') and agent.relationship_status in [
-                RelationshipStatus.MARRIED, RelationshipStatus.ENGAGED, RelationshipStatus.DATING
-            ]:
+            # One love at a time
+            if any(a.status == RelationshipStatus.ATTRACTED for a in self.romantic_attractions[agent.name]):
                 continue
             
             # Daily chance for romantic attraction
@@ -283,6 +319,8 @@ class LoveRomanceSystem:
             if (other_agent != agent and 
                 other_agent.is_alive and
                 not self._are_closely_related(agent, other_agent) and
+                other_agent.gender in self._drawn_to(agent) and
+                agent.gender in self._drawn_to(other_agent) and
                 self._age_compatible(agent, other_agent)):
                 
                 try:
@@ -381,7 +419,11 @@ class LoveRomanceSystem:
                 if attraction.status == RelationshipStatus.ATTRACTED:
                     # Attempt courtship activity
                     target_agent = self._get_agent_by_name(agents, attraction.target_name)
-                    if target_agent and target_agent.is_alive:
+                    if (not target_agent or not self._is_free(target_agent, current_day)
+                            or not self._is_free(agent, current_day)
+                            or attraction.courtship_attempts >= self.courtship_patience):
+                        attraction.status = RelationshipStatus.SEPARATED  # They let it go
+                    else:
                         
                         courtship_event = self._attempt_courtship_activity(
                             agent, target_agent, attraction, current_day
@@ -506,82 +548,9 @@ class LoveRomanceSystem:
         )
         
         # Update agent relationship statuses
-        agent1.relationship_status = RelationshipStatus.DATING
-        agent2.relationship_status = RelationshipStatus.DATING
-        agent1.romantic_partner = agent2.name
-        agent2.romantic_partner = agent1.name
+        self._set_status(agent1, agent2, RelationshipStatus.DATING, "partner")
         
         return relationship
-    
-    def _process_family_planning(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
-        """Handle family planning and reproduction for married couples."""
-        events = []
-        
-        # Find married couples
-        married_couples = self._get_married_couples(agents)
-        
-        for couple in married_couples:
-            agent1, agent2 = couple
-            
-            # Check if couple wants children
-            if (self._couple_wants_children(agent1, agent2) and
-                self._couple_can_have_children(agent1, agent2)):
-                
-                # Attempt conception based on various factors
-                conception_chance = self._calculate_conception_chance(agent1, agent2)
-                
-                if random.random() < conception_chance:
-                    # Successful conception
-                    pregnancy_event = self._create_pregnancy(agent1, agent2, current_day)
-                    events.append(pregnancy_event)
-        
-        return events
-    
-    def _create_pregnancy(self, parent1: Any, parent2: Any, current_day: int) -> Dict[str, Any]:
-        """Create pregnancy and schedule birth."""
-        # Determine which parent carries the pregnancy (in this simulation, could be either)
-        carrying_parent = random.choice([parent1, parent2])
-        other_parent = parent2 if carrying_parent == parent1 else parent1
-        
-        # Schedule birth for 9 months (270 days) later
-        expected_birth_day = current_day + 270
-        
-        # Create pregnancy record
-        pregnancy = {
-            "parents": [parent1.name, parent2.name],
-            "carrying_parent": carrying_parent.name,
-            "conception_day": current_day,
-            "expected_birth_day": expected_birth_day,
-            "pregnancy_id": f"{parent1.name}_{parent2.name}_{current_day}"
-        }
-        
-        # Add pregnancy to world state for tracking
-        if not hasattr(carrying_parent, 'pregnancies'):
-            carrying_parent.pregnancies = []
-        carrying_parent.pregnancies.append(pregnancy)
-        
-        # Create memories for both parents
-        carrying_parent.memory.store_memory(
-            f"I'm going to have a child with {other_parent.name}! This changes everything - we're going to be parents.",
-            importance=1.0,
-            emotion="joy",
-            memory_type="life_milestone"
-        )
-        
-        other_parent.memory.store_memory(
-            f"{carrying_parent.name} and I are expecting a child! I feel a mix of excitement and responsibility.",
-            importance=1.0,
-            emotion="anticipation",
-            memory_type="life_milestone"
-        )
-        
-        return {
-            "type": "pregnancy_announcement",
-            "parents": [parent1.name, parent2.name],
-            "carrying_parent": carrying_parent.name,
-            "expected_birth": expected_birth_day,
-            "conception_day": current_day
-        }
     
     # Helper methods for compatibility calculations
     def _calculate_personality_compatibility(self, agent1: Any, agent2: Any) -> float:
@@ -688,7 +657,7 @@ class LoveRomanceSystem:
         age_diff = abs(agent1.age - agent2.age)
         
         # Both must be adults
-        if agent1.age < 16 or agent2.age < 16:
+        if agent1.age < self.marriage_readiness_age or agent2.age < self.marriage_readiness_age:
             return False
         
         # Maximum age difference of 15 years
@@ -773,7 +742,7 @@ class LoveRomanceSystem:
         
         return (extraversion_avg + agreeableness_avg) / 2
     
-    def _get_married_couples(self, agents: List[Any]) -> List[Tuple[Any, Any]]:
+    def married_couples(self, agents: List[Any]) -> List[Tuple[Any, Any]]:
         """Get list of married couples from agent population."""
         couples = []
         processed_agents = set()
@@ -794,71 +763,6 @@ class LoveRomanceSystem:
                     processed_agents.add(partner.name)
         
         return couples
-    
-    def _couple_wants_children(self, agent1: Any, agent2: Any) -> bool:
-        """Determine if a couple wants to have children."""
-        # Base chance on age, relationship satisfaction, and personality
-        base_desire = 0.3  # 30% base chance
-        
-        # Age factors
-        if 20 <= agent1.age <= 35 and 20 <= agent2.age <= 35:
-            base_desire += 0.4  # Prime childbearing years
-        elif agent1.age > 40 or agent2.age > 40:
-            base_desire -= 0.2  # Older, less likely
-        
-        # Personality factors
-        conscientiousness_avg = (agent1.personality_scores.get("conscientiousness", 0.5) + 
-                               agent2.personality_scores.get("conscientiousness", 0.5)) / 2
-        base_desire += conscientiousness_avg * 0.2  # Responsible people more likely
-        
-        # Random factor
-        return random.random() < base_desire
-    
-    def _couple_can_have_children(self, agent1: Any, agent2: Any) -> bool:
-        """Check if couple is physically capable of having children."""
-        # Both must be alive and of appropriate age
-        if not (agent1.is_alive and agent2.is_alive):
-            return False
-        
-        if agent1.age < 16 or agent2.age < 16 or agent1.age > 50 or agent2.age > 50:
-            return False
-        
-        # Check if already pregnant
-        if hasattr(agent1, 'pregnancies') and agent1.pregnancies:
-            return False
-        if hasattr(agent2, 'pregnancies') and agent2.pregnancies:
-            return False
-        
-        return True
-    
-    def _calculate_conception_chance(self, agent1: Any, agent2: Any) -> float:
-        """Calculate chance of conception per day."""
-        base_chance = 0.005  # 0.5% per day base chance
-        
-        # Age factors
-        age_avg = (agent1.age + agent2.age) / 2
-        if 20 <= age_avg <= 30:
-            age_factor = 1.0  # Peak fertility
-        elif age_avg < 20:
-            age_factor = 0.7  # Young but less fertile
-        elif age_avg > 30:
-            age_factor = max(0.3, 1.0 - ((age_avg - 30) * 0.05))  # Declining fertility
-        else:
-            age_factor = 0.5
-        
-        # Health factors
-        health_avg = (agent1.health + agent2.health) / 2
-        health_factor = health_avg
-        
-        # Relationship satisfaction (from active relationship record)
-        satisfaction_factor = 1.0  # Default
-        for relationship in self.active_relationships.values():
-            if ((relationship.partner1 == agent1.name and relationship.partner2 == agent2.name) or
-                (relationship.partner1 == agent2.name and relationship.partner2 == agent1.name)):
-                satisfaction_factor = relationship.satisfaction
-                break
-        
-        return base_chance * age_factor * health_factor * satisfaction_factor
     
     def _process_relationship_progression(self, agents: List[Any], current_day: int) -> List[Dict[str, Any]]:
         """Handle progression of existing relationships."""
@@ -883,14 +787,18 @@ class LoveRomanceSystem:
         """Update a relationship's progression and status."""
         days_together = current_day - relationship.started_day
         
+        # Time spent together happily makes people sure of each other
+        relationship.commitment = min(1.0, relationship.commitment + 0.005 * relationship.satisfaction)
+        
         # Natural relationship progression
-        if relationship.status == RelationshipStatus.DATING and days_together > 365:  # 1 year
-            if relationship.satisfaction > 0.7 and relationship.commitment > 0.6:
+        if relationship.status == RelationshipStatus.DATING and days_together > self.days_until_engagement:
+            if relationship.satisfaction > 0.6 and relationship.commitment > 0.6:
                 # Consider engagement
                 if random.random() < 0.1:  # 10% chance per check
                     relationship.status = RelationshipStatus.ENGAGED
                     relationship.engagement_day = current_day
-                    relationship.commitment += 0.2
+                    relationship.commitment = min(1.0, relationship.commitment + 0.2)
+                    self._set_status(agent1, agent2, RelationshipStatus.ENGAGED, "partner")
                     
                     return {
                         "type": "engagement",
@@ -899,12 +807,12 @@ class LoveRomanceSystem:
                         "relationship_duration": days_together
                     }
         
-        elif relationship.status == RelationshipStatus.ENGAGED and days_together > 500:  # ~1.5 years
+        elif relationship.status == RelationshipStatus.ENGAGED:
             if relationship.satisfaction > 0.6:
                 # Plan wedding
                 if not relationship.wedding_planned:
                     relationship.wedding_planned = True
-                    relationship.wedding_day = current_day + random.randint(30, 180)  # 1-6 months
+                    relationship.wedding_day = current_day + random.randint(20, 60)
                     
                     return {
                         "type": "wedding_planned",
@@ -919,7 +827,8 @@ class LoveRomanceSystem:
         events = []
         
         for relationship in list(self.active_relationships.values()):
-            if (relationship.wedding_planned and 
+            if (relationship.status == RelationshipStatus.ENGAGED and
+                relationship.wedding_planned and 
                 relationship.wedding_day and 
                 relationship.wedding_day <= current_day):
                 
@@ -960,8 +869,7 @@ class LoveRomanceSystem:
         relationship.satisfaction = min(1.0, relationship.satisfaction + 0.2)
         
         # Update agent statuses
-        agent1.relationship_status = RelationshipStatus.MARRIED
-        agent2.relationship_status = RelationshipStatus.MARRIED
+        self._set_status(agent1, agent2, RelationshipStatus.MARRIED, "spouse")
         
         # Create memories
         agent1.memory.store_memory(

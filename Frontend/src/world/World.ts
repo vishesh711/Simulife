@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Agent, SimulationState } from '@/services/api';
 import { heightAt } from './layout';
 import { Forest, Meadow, wind } from './nature';
-import { Villager, Wardrobe } from './people';
+import { outgrown, Villager, Wardrobe } from './people';
 import { LiveDay, Moment } from './schedule';
 import { seasonLook } from './season';
 import { Precipitation, Sky, weatherLook } from './sky';
@@ -122,9 +122,11 @@ export class World {
     for (const name of this.villagers.keys()) if (!live.agents.some((agent) => agent.name === name)) this.remove(name);
     await Promise.all(
       live.agents.map(async (agent) => {
-        if (this.villagers.has(agent.name)) return;
+        const current = this.villagers.get(agent.name);
+        if (current && !outgrown(current.agent, agent)) return;
         const model = await this.wardrobe.dress(agent);
-        if (this.villagers.has(agent.name)) return;
+        if (this.villagers.get(agent.name) !== current) return;
+        if (current) this.remove(agent.name);
         const villager = new Villager(agent, model);
         this.villagers.set(agent.name, villager);
         this.scene.add(villager);

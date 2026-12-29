@@ -199,8 +199,9 @@ class DailyLife:
     def _work(self, world: Any, people: List[Any], hours: Tuple[float, float], worked: Dict[str, str]) -> None:
         stock = {name: average(people, name) for name in ("food", "water", "shelter", "materials", "tools")}
         healthy = min(agent.health for agent in people) > 0.7
+        cold_ahead = world.season in ("autumn", "winter")
         for agent in random.sample(people, len(people)):
-            kind = "rest" if agent.age < 6 else self._choose_work(agent, stock, worked.get(agent.name), healthy)
+            kind = "rest" if agent.age < 6 else self._choose_work(agent, stock, worked.get(agent.name), healthy, cold_ahead)
             work = WORK[kind]
             worked[agent.name] = kind
             agent.location = work.location
@@ -229,7 +230,7 @@ class DailyLife:
                 Activity(agent.name, kind, work.location, *hours, description=f"{agent.name} {work.does}")
             )
 
-    def _choose_work(self, agent: Any, stock: Dict[str, float], previous: Optional[str], healthy: bool) -> str:
+    def _choose_work(self, agent: Any, stock: Dict[str, float], previous: Optional[str], healthy: bool, cold_ahead: bool) -> str:
         wants = " ".join([agent.current_goal or "", *agent.goals]).lower()
         scores = {}
         for kind, work in WORK.items():
@@ -238,7 +239,9 @@ class DailyLife:
             score += 0.5 * any(word in wants for word in work.goals)
             for resource, amount in work.effects.items():
                 if resource in stock and amount > 0:
-                    lack = max(0.0, 0.7 - stock[resource])
+                    # People repair huts and stack firewood before the cold comes
+                    enough = 0.9 if cold_ahead and resource in ("shelter", "materials") else 0.7
+                    lack = max(0.0, enough - stock[resource])
                     score += lack * (5 if resource in ("food", "water") else 2)
                 elif resource == "medicine" and healthy:
                     score -= 0.6

@@ -178,6 +178,8 @@ class FamilyManager:
     """
     
     def __init__(self):
+        self.last_births: Dict[str, int] = {}  # parent name -> day
+        self.largest_family = 4
         self.next_agent_id = 1000  # Start offspring IDs from 1000
         self.family_trees = {}  # agent_id -> family tree data
         self.pregnancy_manager = PregnancyManager()  # Manage pregnancies
@@ -206,8 +208,8 @@ class FamilyManager:
             return False, "Agents must be healthy enough to reproduce"
         
         # Relationship requirements
-        relationship = agent1.relationships.get(agent2.name, "stranger")
-        if relationship not in ["friend", "partner", "spouse"]:
+        relationship = self._relationship(agent1, agent2)
+        if relationship not in ["partner", "spouse"]:
             return False, f"Relationship '{relationship}' not suitable for reproduction"
         
         # Check for family relations (prevent incest)
@@ -218,6 +220,11 @@ class FamilyManager:
         female_agent = agent1 if agent1.gender == "female" else agent2
         if self.pregnancy_manager.is_pregnant(female_agent.name):
             return False, f"{female_agent.name} is already pregnant"
+        
+        if female_agent.age > 45:
+            return False, f"{female_agent.name} is too old to have children"
+        if len(female_agent.family.get("children", [])) >= self.largest_family:
+            return False, f"{female_agent.name} has enough children"
         
         # Check if either agent has reproduced recently (cooldown period)
         if self._recently_reproduced(agent1, world_day) or self._recently_reproduced(agent2, world_day):
@@ -244,14 +251,14 @@ class FamilyManager:
     
     def _recently_reproduced(self, agent: Any, world_day: int, cooldown_days: int = 365) -> bool:
         """Check if agent has reproduced within cooldown period."""
-        # Check if agent has children and when the last one was born
-        children = agent.family.get("children", [])
-        if not children:
-            return False
-        
-        # For now, assume we don't track birth dates precisely
-        # In a full implementation, you'd check the actual birth dates
-        return False
+        last_birth = self.last_births.get(agent.name)
+        return last_birth is not None and world_day - last_birth < cooldown_days
+    
+    @staticmethod
+    def _relationship(agent1: Any, agent2: Any) -> str:
+        """Relationships are plain words, except after a conflict, when they become dicts."""
+        value = agent1.relationships.get(agent2.name, "stranger")
+        return value.get("type", "acquaintance") if isinstance(value, dict) else value
     
     def create_offspring(self, parent1: Any, parent2: Any, world_day: int, 
                         simulation_engine: Any = None) -> Dict[str, Any]:
@@ -370,6 +377,7 @@ class FamilyManager:
         }
         
         # Update parent family records
+        self.last_births[parent1.name] = self.last_births[parent2.name] = world_day
         parent1.family.setdefault("children", []).append(child_name)
         parent2.family.setdefault("children", []).append(child_name)
         
@@ -432,15 +440,8 @@ class FamilyManager:
         if not can_reproduce:
             return None
         
-        # Base reproduction chance (could be modified by traits, health, etc.)
-        base_chance = 0.1  # 10% chance per attempt
-        
-        # Modify chance based on relationship strength
-        relationship = agent1.relationships.get(agent2.name, "stranger")
-        if relationship == "spouse":
-            base_chance *= 1.5
-        elif relationship == "partner":
-            base_chance *= 1.2
+        # Tried every day, this means a few months for a healthy young couple
+        base_chance = 0.012
         
         # Modify chance based on health, age, and fertility
         health_modifier = (agent1.health + agent2.health) / 2
@@ -648,7 +649,7 @@ class PregnancyManager:
             elif agent.name == pregnancy_data["father"]:
                 father = agent
         
-        if not (mother and father):
+        if not (mother and father and mother.is_alive):
             return []
         
         birth_events = []
@@ -671,6 +672,7 @@ class PregnancyManager:
                 child_culture = simulation_engine.generational_culture_system.initialize_agent_culture(
                     new_agent, birth_day)
             
+            simulation_engine.resource_system.initialize_agent_resources(new_agent)
             simulation_engine.agents.append(new_agent)
             
             # Log the birth event

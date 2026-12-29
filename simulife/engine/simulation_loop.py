@@ -13,6 +13,7 @@ from ..agents.base_agent import BaseAgent
 from ..agents.reproduction import FamilyManager
 from .world_state import WorldState, WorldEvent
 from .daily_life import DailyLife
+from .newcomers import traveller
 from .advanced_events import AdvancedEventSystem
 from .cultural_system import CulturalSystem
 from .resource_system import ResourceSystem
@@ -170,6 +171,10 @@ class SimulationEngine:
         """Record a failure in one system without stopping the day."""
         self.system_errors[system] = self.system_errors.get(system, 0) + 1
         print(f"ERROR in {system}: {error}")
+
+    def _announce(self, names: List[str], event_type: str, news: str, importance: float = 0.8) -> None:
+        """Tell the village, so that people talk about it."""
+        self.world.add_agent_event(names, event_type, news, "village_center", importance)
 
     def _update_population_stats(self) -> None:
         """Update world population statistics."""
@@ -541,6 +546,10 @@ class SimulationEngine:
                 romance_events = self.love_romance_system.process_daily_romantic_development(
                     self.agents, self.world.current_day)
                 day_summary["romance_events"] = romance_events
+                for event in romance_events:
+                    if event["type"] in ("engagement", "marriage_ceremony"):
+                        news = "want to marry" if event["type"] == "engagement" else "got married"
+                        self._announce(event["couple"], event["type"], f"{' and '.join(event['couple'])} {news}")
             except Exception as e:
                 self._report_error("romance system", e)
                 romance_events = []
@@ -593,6 +602,13 @@ class SimulationEngine:
                 self._report_error("births", e)
                 new_births = []
                 day_summary["new_births"] = []
+
+            # Step 10c: Travellers may settle in a small village
+            try:
+                day_summary["newcomers"] = [newcomer.name for newcomer in self._welcome_newcomers(verbose)]
+            except Exception as e:
+                self._report_error("newcomers", e)
+                day_summary["newcomers"] = []
 
             # Step 11: Check for emergent phenomena (factions, beliefs, etc.)
             try:
@@ -882,56 +898,48 @@ class SimulationEngine:
         }
 
     def _process_reproduction_attempts(self, verbose: bool = False) -> List[Dict[str, Any]]:
-        """Process potential reproduction between agents with genetic considerations."""
+        """Married couples may conceive, with genetic considerations."""
         new_conceptions = []
         
-        # Look for agents who might reproduce
-        adult_agents = [a for a in self.agents if a.is_alive and a.age >= 18]
-        
-        for i, agent1 in enumerate(adult_agents):
-            for agent2 in adult_agents[i+1:]:
-                # Check if they have a suitable relationship
-                relationship = agent1.relationships.get(agent2.name, "stranger")
-                
-                if relationship in ["friend", "partner", "spouse"]:
-                    # Check genetic compatibility
-                    compatibility, risk_factor, warnings = self.genetic_disease_system.check_reproduction_compatibility(
-                        agent1, agent2)
-                    
-                    # Base reproduction chance
-                    base_chance = 0.05  # 5% chance per day for suitable couples
-                    
-                    # Modify chance based on genetic compatibility
-                    if not compatibility:
-                        base_chance *= 0.5  # Reduced chance if genetic issues
-                    
-                    # Health-based modifications
-                    health_factor = (agent1.health + agent2.health) / 2
-                    base_chance *= health_factor
-                    
-                    if random.random() < base_chance:
-                        # Attempt reproduction - now creates pregnancy instead of immediate birth
-                        pregnancy_data = self.family_manager.attempt_reproduction(
-                            agent1, agent2, self.world.current_day, self)
-                        
-                        if pregnancy_data:
-                            # Pregnancy successfully started!
-                            conception_event = {
-                                "mother": pregnancy_data["mother"],
-                                "father": pregnancy_data["father"],
-                                "conception_day": pregnancy_data["conception_day"],
-                                "due_date": pregnancy_data["due_date"],
-                                "location": agent1.location,
-                                "expected_babies": pregnancy_data["baby_count"]
-                            }
-                            
-                            new_conceptions.append(conception_event)
-                            
-                            if verbose:
-                                print(f"   🤰 Conception: {pregnancy_data['mother']} is pregnant with {pregnancy_data['father']}'s child")
-                                print(f"      Due date: Day {pregnancy_data['due_date']} (in {pregnancy_data['gestation_days']} days)")
+        for agent1, agent2 in self.love_romance_system.married_couples(self.agents):
+            compatible, _, _ = self.genetic_disease_system.check_reproduction_compatibility(agent1, agent2)
+            if not compatible and random.random() < 0.5:
+                continue  # Reduced chance if genetic issues
+            
+            pregnancy_data = self.family_manager.attempt_reproduction(
+                agent1, agent2, self.world.current_day, self)
+            if not pregnancy_data:
+                continue
+            
+            new_conceptions.append({
+                "mother": pregnancy_data["mother"],
+                "father": pregnancy_data["father"],
+                "conception_day": pregnancy_data["conception_day"],
+                "due_date": pregnancy_data["due_date"],
+                "location": agent1.location,
+                "expected_babies": pregnancy_data["baby_count"]
+            })
+            self._announce([pregnancy_data["mother"], pregnancy_data["father"]], "pregnancy",
+                           f"{pregnancy_data['mother']} and {pregnancy_data['father']} are expecting a child")
+            
+            if verbose:
+                print(f"   🤰 Conception: {pregnancy_data['mother']} is pregnant with {pregnancy_data['father']}'s child")
+                print(f"      Due date: Day {pregnancy_data['due_date']} (in {pregnancy_data['gestation_days']} days)")
         
         return new_conceptions
+
+    def _welcome_newcomers(self, verbose: bool = False) -> List[BaseAgent]:
+        """Add whoever arrives today to the village."""
+        config = traveller(self.world, self.agents)
+        if config is None:
+            return []
+        newcomer = BaseAgent(config, self.world.current_day)
+        self.resource_system.initialize_agent_resources(newcomer)
+        self.agents.append(newcomer)
+        self._announce([newcomer.name], "arrival", f"{newcomer.name} came over the mountains and wants to stay")
+        if verbose:
+            print(f"   🎒 Arrival: {newcomer.name}, {newcomer.age}, settles in the village")
+        return [newcomer]
 
     def _process_births(self, verbose: bool = False) -> List[Dict[str, Any]]:
         """Check for pregnancies that are due and deliver babies."""
@@ -940,6 +948,8 @@ class SimulationEngine:
         for birth in births:
             # Update statistics
             self.stats["agent_births"] += 1
+            self._announce([birth["child_name"], *birth["parents"]], "birth",
+                           f"{birth['child_name']} was born to {' and '.join(birth['parents'])}", 0.9)
             
             if verbose:
                 if birth["is_multiple"]:

@@ -1387,9 +1387,12 @@ class CulturalMovementsSystem:
         # Check for conflicts between movements
         movement_pairs = []
         movement_list = list(self.movements.values())
+        disputing = {tuple(conflict.conflicting_movements) for conflict in self.cultural_conflicts.values()}
         
         for i, movement1 in enumerate(movement_list):
             for movement2 in movement_list[i+1:]:
+                if (movement1.id, movement2.id) in disputing:
+                    continue  # They settle one dispute before starting the next
                 conflict_probability = self._calculate_conflict_probability(movement1, movement2)
                 
                 if conflict_probability > 0.3 and random.random() < conflict_probability * 0.1:
@@ -1401,6 +1404,8 @@ class CulturalMovementsSystem:
         for conflict_id, conflict in list(self.cultural_conflicts.items()):
             conflict_events = self._process_existing_conflict(conflict, agents, current_day)
             events.extend(conflict_events)
+            if conflict.resolution_status == "resolved":
+                del self.cultural_conflicts[conflict_id]
         
         return events
     
